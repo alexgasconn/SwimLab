@@ -416,7 +416,7 @@ function renderSensors(container, details, activity, dataset) {
   metricChart(panel(grid, 'Frecuencia cardiaca en el tiempo', details.hr.count ? 'Bpm real. Los huecos no se unen y cada punto muestra su valor al pasar el cursor o recibir foco.' : 'No existen muestras temporales de FC. La media de sesión no se dibuja como una curva falsa.'),
     samples, { xKey: 'minutes', yKey: 'heartRate', xLabel: 'Minutos desde el primer registro', yLabel: 'FC (bpm)', maxGap: details.hr.gapLimit / 60, color: '#ee8bc5' });
   if (activity.type === 'open_water') {
-    const map = panel(grid, 'Ruta de aguas abiertas', 'Mapa offline de coordenadas guardadas; no se consultan servicios externos.');
+    const map = panel(grid, 'Ruta de aguas abiertas', 'Coordenadas FIT guardadas. Activa el mapa online solo si aceptas consultar teselas de la zona visible; no se envía la ruta GPS.');
     const route = dataset.routePoints.filter(p => p.activityId === activity.id);
     if (route.length >= 2) routeMap(map, [activity], route);
     else map.append(node('p', 'empty', 'No saved GPS route is available for this activity.'));

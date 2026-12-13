@@ -369,7 +369,15 @@ h3 { font-size: 14px; font-weight: 550; margin: 0; }
 .lake-reference .summary-card strong { font-size: 17px; }
 .lake-reference .summary-card small { line-height: 1.6; }
 .route-panel { min-height: 300px; }
-.route-map svg { width: 100%; height: auto; display: block; }
+.offline-route-map > svg, .route-map > svg { width: 100%; height: auto; display: block; }
+.map-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.map-controls select { max-width: 100%; }
+.online-route-map { height: 480px; min-height: 320px; border-radius: 8px; isolation: isolate; }
+.online-route-map .leaflet-control a { color: #222; }
+.split-chart { overflow-x: auto; margin: 20px 0; }
+.split-chart > svg { width: 100%; display: block; }
+.voyage-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 10px; }
+#route-swims { display: block; width: 100%; margin: 10px 0; }
 .logbook-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .logbook-filters label { display: grid; gap: 7px; }
 .logbook-filters input, .logbook-filters select { font-size: 12px; }

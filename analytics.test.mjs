@@ -1,6 +1,84 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activityAnalysis, lengthTrend, lengthCorrelation, correlationMatrix, metricRating, strokeSummary } from './analytics.mjs';
+import { activityAnalysis, lengthTrend, lengthCorrelation, correlationMatrix, metricRating, strokeSummary, openWaterSplits } from './analytics.mjs';
+
+test('open-water splits compare real 250 m elapsed pace and degradation against the first 500 m', () => {
+  const activity = { type: 'open_water', distance: 1100 };
+  const records = [];
+  let timestamp = 1000;
+  records.push({ distance: 0, timestamp });
+  for (const [index, pace] of [120, 120, 130, 125].entries()) {
+    for (let part = 1; part <= 5; part++) {
+      timestamp += pace / 2;
+      records.push({ distance: index * 250 + part * 50, timestamp });
+    }
+  }
+  records.push({ distance: 1100, timestamp: timestamp + 120 });
+  const result = openWaterSplits(activity, records);
+  assert.deepEqual(result.splits.map(split => [split.distance, split.pace]), [[250, 120], [500, 120], [750, 130], [1000, 125]]);
+  assert.equal(result.baseline, 120);
+  assert.ok(Math.abs(result.splits[2].degradation - 8.33333333333333) < 1e-10);
+  assert.equal(result.blocks[1].pace, 127.5);
+  assert.equal(result.blocks[1].degradation, 6.25);
+  assert.equal(result.consistency, 5);
+  assert.equal(result.firstSlowdown, 750);
+  assert.deepEqual(result.accelerations, [1000]);
+  assert.deepEqual(result.recoveries, [1000]);
+});
+
+test('open-water boundary interpolation stays inside recorded coverage and includes stops', () => {
+  const records = [
+    { distance: 0, timestamp: 0 }, { distance: 100, timestamp: 100 },
+    { distance: 200, timestamp: 200 }, { distance: 300, timestamp: 300 },
+    { distance: 400, timestamp: 400 }, { distance: 400, timestamp: 460 },
+    { distance: 500, timestamp: 560 }, { distance: 620, timestamp: 680 },
+  ];
+  const result = openWaterSplits({ type: 'open_water', distance: 620 }, records);
+  assert.deepEqual(result.splits.map(split => split.duration), [250, 310]);
+  assert.equal(result.baseline, 112);
+  assert.equal(result.splits.at(-1).distance, 500);
+  const partial = openWaterSplits({ type: 'open_water', distance: 620 }, records.slice(1));
+  assert.deepEqual(partial.splits.map(split => split.distance), [500]);
+  assert.equal(partial.baseline, null);
+  assert.equal(partial.splits[0].degradation, null);
+});
+
+test('open-water split coverage breaks at missing values, long gaps, jumps, resets and reversed timestamps', () => {
+  const activity = { type: 'open_water', distance: 1000 };
+  const valid = Array.from({ length: 21 }, (_, i) => ({ distance: i * 50, timestamp: i * 60 }));
+  for (const bad of [
+    { distance: null, timestamp: 180 }, { distance: 150, timestamp: null },
+    { distance: 150, timestamp: 1000 }, { distance: 150, timestamp: 60 },
+    { distance: 0, timestamp: 180 },
+  ]) {
+    const records = valid.map(record => ({ ...record })); records[3] = bad;
+    const result = openWaterSplits(activity, records);
+    assert.ok(!result.splits.some(split => split.distance === 250));
+    assert.equal(result.baseline, null);
+    if (bad.timestamp === 1000) assert.deepEqual(result.splits, []);
+    else assert.ok(result.splits.some(split => split.distance === 1000));
+  }
+  assert.deepEqual(openWaterSplits(activity, [{ distance: 0, timestamp: 0 }, { distance: 500, timestamp: 100 }]).splits, []);
+  assert.deepEqual(openWaterSplits({ type: 'pool' }, valid).splits, []);
+  const limited = openWaterSplits({ type: 'open_water', distance: 550 }, valid);
+  assert.deepEqual(limited.splits.map(split => split.distance), [250, 500]);
+});
+
+test('adjacent splits in disconnected recordings do not create a baseline, block or consecutive change', () => {
+  const records = [
+    ...Array.from({ length: 6 }, (_, i) => ({ distance: i * 50, timestamp: i * 60 })),
+    ...Array.from({ length: 6 }, (_, i) => ({ distance: 250 + i * 50, timestamp: 900 + i * 60 })),
+  ];
+  const result = openWaterSplits({ type: 'open_water', distance: 500 }, records);
+  assert.deepEqual(result.splits.map(split => split.distance), [250, 500]);
+  assert.notEqual(result.splits[0].runIndex, result.splits[1].runIndex);
+  assert.equal(result.baseline, null);
+  assert.equal(result.consistency, null);
+  assert.deepEqual(result.blocks, []);
+  const reversed = Array.from({ length: 11 }, (_, i) => ({ distance: i * 50, timestamp: i * 60 }));
+  reversed[5].timestamp = 239;
+  assert.deepEqual(openWaterSplits({ type: 'open_water', distance: 500 }, reversed).splits, []);
+});
 
 test('conditional metric ratings reverse direction and skip missing or constant values', () => {
   assert.deepEqual([0, 5, 10].map(value => metricRating(value, 0, 10, 'higher')), ['poor', 'medium', 'good']);

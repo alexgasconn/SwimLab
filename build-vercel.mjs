@@ -11,4 +11,7 @@ for (const [source, target] of [
   ['node_modules/topojson-client/dist/topojson-client.min.js', 'topojson-client.js'],
   ['node_modules/world-atlas/LICENSE', 'world-atlas-license.txt'],
   ['node_modules/topojson-client/LICENSE', 'topojson-license.txt'],
+  ['node_modules/leaflet/dist/leaflet.js', 'leaflet.js'],
+  ['node_modules/leaflet/dist/leaflet.css', 'leaflet.css'],
+  ['node_modules/leaflet/LICENSE', 'leaflet-license.txt'],
 ]) await copyFile(source, `public/${target}`);

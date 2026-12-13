@@ -51,7 +51,7 @@ export function createApp(fetcher = fetch, store = openStore()) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     const json = (status, data) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(data));
@@ -104,6 +104,9 @@ export function createApp(fetcher = fetch, store = openStore()) {
         '/ai-export.mjs': ['ai-export.mjs', 'text/javascript'],
         '/activity.js': ['activity.js', 'text/javascript'],
         '/style.css': ['style.css', 'text/css'],
+        '/leaflet.js': ['node_modules/leaflet/dist/leaflet.js', 'text/javascript'],
+        '/leaflet.css': ['node_modules/leaflet/dist/leaflet.css', 'text/css'],
+        '/leaflet-license.txt': ['node_modules/leaflet/LICENSE', 'text/plain'],
         '/land-10m.json': ['node_modules/world-atlas/land-10m.json', 'application/json'],
         '/topojson-client.js': ['node_modules/topojson-client/dist/topojson-client.min.js', 'text/javascript'],
         '/world-atlas-license.txt': ['node_modules/world-atlas/LICENSE', 'text/plain'],

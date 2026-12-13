@@ -208,7 +208,7 @@ test('local server serves the offline map and its decoder without an external ti
       let text = '';
       res.setEncoding('utf8');
       res.on('data', chunk => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, contentType: res.headers['content-type'], text }));
+      res.on('end', () => resolve({ status: res.statusCode, contentType: res.headers['content-type'], csp: res.headers['content-security-policy'], text }));
     });
     req.on('error', reject);
     req.end();
@@ -225,6 +225,10 @@ test('local server serves the offline map and its decoder without an external ti
     assert.equal((await get('/activity.js')).status, 200);
     assert.match((await get('/ai-export.mjs')).contentType, /text\/javascript/);
     assert.equal((await get('/ai-export.mjs')).status, 200);
+    assert.match((await get('/leaflet.js')).contentType, /text\/javascript/);
+    assert.match((await get('/leaflet.css')).contentType, /text\/css/);
+    assert.equal((await get('/leaflet-license.txt')).status, 200);
+    assert.match(map.csp, /img-src 'self' data: https:\/\/tile\.openstreetmap\.org;/);
     assert.equal((await get('/api/data?id=invalid')).status, 400);
     assert.equal((await get('/api/data?id=999')).status, 404);
   } finally {

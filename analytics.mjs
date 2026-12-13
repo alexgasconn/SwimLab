@@ -38,6 +38,74 @@ const median = values => {
   return n ? (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2 : null;
 };
 
+export function openWaterSplits(activity, records = []) {
+  const runs = [];
+  let run = [], previous = null, highWater = -Infinity, latestTime = -Infinity;
+  const flush = () => { if (run.length) runs.push(run); run = []; };
+  for (const record of records) {
+    if (!Number.isFinite(record.timestamp) || nonnegative(record.distance) == null) {
+      flush(); previous = null; continue;
+    }
+    if (record.timestamp <= latestTime) {
+      flush(); previous = null; continue;
+    }
+    latestTime = record.timestamp;
+    if (record.distance < highWater) {
+      flush(); previous = null; continue;
+    }
+    highWater = record.distance;
+    if (previous && (record.distance - previous.distance > 250 ||
+      record.timestamp - previous.timestamp > 120)) flush();
+    run.push(record);
+    previous = record;
+  }
+  flush();
+  const byDistance = new Map();
+  if (activity.type === 'open_water') for (const [runIndex, samples] of runs.entries()) {
+    const boundaries = new Map();
+    for (const sample of samples) {
+      if (sample.distance % 250 === 0 && !boundaries.has(sample.distance)) boundaries.set(sample.distance, sample.timestamp);
+    }
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i - 1], b = samples[i];
+      for (let distance = (Math.floor(a.distance / 250) + 1) * 250; distance <= b.distance; distance += 250) {
+        if (!boundaries.has(distance)) boundaries.set(distance,
+          a.timestamp + (b.timestamp - a.timestamp) * (distance - a.distance) / (b.distance - a.distance));
+      }
+    }
+    for (const [distance, end] of boundaries) {
+      const start = boundaries.get(distance - 250);
+      if (distance <= 0 || start == null || end <= start ||
+        (positive(activity.distance) != null && distance > activity.distance)) continue;
+      if (!byDistance.has(distance)) byDistance.set(distance, { distance, duration: end - start, pace: (end - start) / 2.5, runIndex });
+    }
+  }
+  const splits = [...byDistance.values()].sort((a, b) => a.distance - b.distance);
+  const baseline = byDistance.has(250) && byDistance.has(500) && byDistance.get(250).runIndex === byDistance.get(500).runIndex
+    ? (byDistance.get(250).duration + byDistance.get(500).duration) / 5 : null;
+  for (const split of splits) split.degradation = baseline == null ? null : (split.pace / baseline - 1) * 100;
+  const changes = splits.flatMap((split, i) => i && split.distance - splits[i - 1].distance === 250 &&
+    split.runIndex === splits[i - 1].runIndex
+    ? [{ distance: split.distance, delta: split.pace - splits[i - 1].pace }] : []);
+  const meanPace = splits.length ? splits.reduce((sum, split) => sum + split.pace, 0) / splits.length : null;
+  const variability = meanPace == null || splits.length < 2 ? null
+    : Math.sqrt(splits.reduce((sum, split) => sum + (split.pace - meanPace) ** 2, 0) / splits.length) / meanPace * 100;
+  const blocks = splits.flatMap(split => {
+    if (split.distance % 500) return [];
+    const first = byDistance.get(split.distance - 250);
+    if (!first || first.runIndex !== split.runIndex) return [];
+    const pace = (first.duration + split.duration) / 5;
+    return [{ distance: split.distance, pace, degradation: baseline == null ? null : (pace / baseline - 1) * 100 }];
+  });
+  return { activity, splits, baseline, blocks, meanPace, variability,
+    consistency: changes.length ? changes.reduce((sum, change) => sum + Math.abs(change.delta), 0) / changes.length : null,
+    firstSlowdown: splits.find(split => split.distance > 500 && split.degradation > 0)?.distance ?? null,
+    accelerations: changes.filter(change => change.delta < 0).map(change => change.distance),
+    recoveries: changes.filter((change, i) => change.delta < 0 && i > 0 &&
+      changes[i - 1].delta > 0 && change.distance - changes[i - 1].distance === 250).map(change => change.distance),
+  };
+}
+
 function summarizeLengths(rows) {
   const count = rows.length;
   const total = (key, valid) => count && rows.every(row => valid(row[key]) != null)

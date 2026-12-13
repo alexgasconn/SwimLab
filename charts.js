@@ -11,6 +11,77 @@ export const paceLabel = value => {
   const seconds = Math.round(value);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
+export const voyageColor = index => `hsl(${(index * 137.508 + 165) % 360}, 65%, 55%)`;
+
+export function openWaterPaceChart(container, voyages, degradation = false) {
+  const valid = voyages.flatMap(voyage => voyage.splits.filter(split =>
+    Number.isFinite(degradation ? split.degradation : split.pace)));
+  const label = degradation ? 'Degradation (%) vs first 500 m' : 'Elapsed pace (min/100 m)';
+  const svg = chart(container, `${label} every 250 m. Lower is faster.`, !valid.length);
+  if (!svg) return;
+  const maxDistance = Math.max(...valid.map(split => split.distance));
+  const width = Math.max(W, 90 + maxDistance / 250 * 52);
+  svg.setAttribute('viewBox', `0 0 ${width} ${H}`);
+  svg.style.minWidth = `${width}px`;
+  const values = valid.map(split => degradation ? split.degradation : split.pace);
+  const min = Math.min(...values, ...(degradation ? [0] : []));
+  const max = Math.max(...values, ...(degradation ? [0] : []));
+  const padding = (max - min) * 0.12 || (degradation ? 1 : 5);
+  const yMin = degradation ? min - padding : Math.max(0, min - padding), yMax = max + padding;
+  const x = distance => margin.left + distance / maxDistance * (width - margin.left - margin.right);
+  const y = value => H - margin.bottom - (value - yMin) / (yMax - yMin) * plotH;
+  for (let i = 0; i <= 4; i++) {
+    const value = yMin + (yMax - yMin) * i / 4;
+    svg.append(element('line', { x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value), class: 'grid-line' }));
+    svg.append(element('text', { x: margin.left - 10, y: y(value) + 4, 'text-anchor': 'end', class: 'axis-text' },
+      degradation ? `${number(value)}%` : paceLabel(value)));
+  }
+  for (let distance = 250; distance <= maxDistance; distance += 250) {
+    svg.append(element('line', { x1: x(distance), x2: x(distance), y1: margin.top, y2: H - margin.bottom, class: 'grid-line' }));
+    svg.append(element('text', { x: x(distance), y: H - margin.bottom + 22, 'text-anchor': 'middle', class: 'axis-text' }, String(distance)));
+  }
+  svg.append(element('text', { x: width / 2, y: H - 3, 'text-anchor': 'middle', class: 'axis-label' }, 'Accumulated distance (m)'));
+  svg.append(element('text', { x: margin.left, y: 12, class: 'axis-label' }, label));
+  const legend = document.createElement('div');
+  legend.className = 'voyage-legend';
+  voyages.forEach((voyage, index) => {
+    const color = voyageColor(index), points = [];
+    let previous = null, previousRun = null;
+    const flush = () => {
+      if (points.length > 1) {
+        let d = `M${points[0].x},${points[0].y}`;
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1], b = points[i], middle = (a.x + b.x) / 2;
+          d += ` C${middle},${a.y} ${middle},${b.y} ${b.x},${b.y}`;
+        }
+        svg.append(element('path', { d, fill: 'none', stroke: color, 'stroke-width': 2.5 }));
+      }
+      points.length = 0;
+    };
+    for (const split of voyage.splits) {
+      const value = degradation ? split.degradation : split.pace;
+      if (!Number.isFinite(value)) { flush(); previous = null; continue; }
+      if (previous != null && (split.distance - previous !== 250 || split.runIndex !== previousRun)) flush();
+      points.push({ x: x(split.distance), y: y(value) });
+      previous = split.distance;
+      previousRun = split.runIndex;
+    }
+    flush();
+    const name = `${voyage.activity.date?.slice(0, 10) ?? ''} / ${voyage.activity.name}`;
+    for (const split of voyage.splits) {
+      const value = degradation ? split.degradation : split.pace;
+      if (!Number.isFinite(value)) continue;
+      const dot = element('circle', { cx: x(split.distance), cy: y(value), r: 4, fill: color, class: 'data-point' });
+      tooltip(dot, `${name} · ${split.distance - 250}–${split.distance} m · ${paceLabel(split.pace)}/100 m${split.degradation == null ? '' : ` · ${number(split.degradation)}% vs baseline`}`);
+      svg.append(dot);
+    }
+    const item = document.createElement('span');
+    item.style.color = color;
+    item.textContent = `${name}${voyage.splits.length ? '' : ' (no complete splits)'}${degradation && voyage.baseline == null ? ' (no 0–500 m baseline)' : ''}`;
+    legend.append(item);
+  });
+  container.append(legend);
+}
 const element = (name, attributes = {}, text) => {
   const result = document.createElementNS(ns, name);
   for (const [key, value] of Object.entries(attributes)) result.setAttribute(key, value);
@@ -500,11 +571,97 @@ function clipRing(points, width, height) {
   return result;
 }
 
+const routeCleanup = new WeakMap();
 export function routeMap(container, activities, routePoints) {
+  routeCleanup.get(container)?.();
+  container.replaceChildren();
+  const eligible = activities.filter(activity => activity.type === 'open_water' &&
+    routePoints.filter(point => point.activityId === activity.id && Number.isFinite(point.lat) &&
+      Number.isFinite(point.lon) && Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180).length >= 2);
+  if (!eligible.length) { offlineRouteMap(container, activities, routePoints); return; }
+  const controls = document.createElement('div');
+  controls.className = 'map-controls';
+  const label = document.createElement('label');
+  label.textContent = 'Route / Ruta ';
+  const select = document.createElement('select');
+  for (const [value, text] of [['', 'All routes / Todas'], ...eligible.map(activity =>
+    [activity.id, `${activity.date?.slice(0, 10)} / ${activity.name}`])]) {
+    const option = document.createElement('option');
+    option.value = value; option.textContent = text; select.append(option);
+  }
+  label.append(select);
+  const toggle = document.createElement('button');
+  toggle.className = 'secondary';
+  toggle.textContent = 'Enable online map / Activar mapa online';
+  const notice = document.createElement('p');
+  notice.className = 'hint';
+  notice.textContent = 'Online map: OpenStreetMap receives tile requests for the visible area and your IP, not your GPS track or metrics. Offline remains available.';
+  const host = document.createElement('div');
+  host.className = 'offline-route-map';
+  const warning = document.createElement('p');
+  warning.className = 'warning';
+  warning.setAttribute('role', 'alert');
+  controls.append(label, toggle);
+  container.append(controls, notice, host, warning);
+  let online = false, map = null, resize = null, observer = null;
+  const cleanup = () => {
+    resize?.disconnect(); observer?.disconnect();
+    map?.remove(); map = null;
+  };
+  routeCleanup.set(container, cleanup);
+  const render = () => {
+    cleanup(); warning.textContent = ''; host.replaceChildren();
+    const selected = select.value ? eligible.filter(activity => activity.id === select.value) : eligible;
+    host.className = online ? 'online-route-map' : 'offline-route-map';
+    if (!online) { offlineRouteMap(host, selected, routePoints); return; }
+    if (!globalThis.L) {
+      warning.textContent = 'Online map library unavailable. Reload or use the offline map.';
+      return;
+    }
+    map = globalThis.L.map(host, { scrollWheelZoom: false });
+    globalThis.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      referrerPolicy: 'no-referrer',
+    }).on('tileerror', () => {
+      warning.textContent = 'Some map tiles could not load. Check your connection or switch to the offline map; GPS routes remain visible.';
+    }).addTo(map);
+    const bounds = [];
+    const origin = routePoints.find(point => point.activityId === selected[0].id && Number.isFinite(point.lon)).lon;
+    for (const activity of selected) {
+      const points = routePoints.filter(point => point.activityId === activity.id && Number.isFinite(point.lat) &&
+        Number.isFinite(point.lon) && Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180)
+        .sort((a, b) => a.sequence - b.sequence)
+        .map(point => [point.lat, origin + ((point.lon - origin + 540) % 360 - 180)]);
+      bounds.push(...points);
+      const popup = document.createElement('a');
+      popup.href = `#activity=${encodeURIComponent(activity.id)}`;
+      popup.textContent = `${activity.date?.slice(0, 10)} / ${activity.name} — Analyze`;
+      globalThis.L.polyline(points, { color: voyageColor(eligible.indexOf(activity)), weight: 4 }).bindPopup(popup).addTo(map);
+      for (const [position, text, color] of [[points[0], 'Start', '#168b76'], [points.at(-1), 'Finish', '#be6715']]) {
+        globalThis.L.circleMarker(position, { radius: 6, color, fillOpacity: 1 }).bindTooltip(text).addTo(map);
+      }
+    }
+    map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
+    resize = new ResizeObserver(() => map?.invalidateSize());
+    resize.observe(host);
+    observer = new MutationObserver(() => { if (!host.isConnected) cleanup(); });
+    observer.observe(document.body, { childList: true, subtree: true });
+  };
+  toggle.addEventListener('click', () => {
+    online = !online;
+    toggle.textContent = online ? 'Use offline map / Volver a offline' : 'Enable online map / Activar mapa online';
+    render();
+  });
+  select.addEventListener('change', render);
+  render();
+}
+
+function offlineRouteMap(container, activities, routePoints) {
   const activityById = new Map(activities.filter(a => a.type === 'open_water').map(a => [a.id, a]));
   const byId = new Map();
   for (const point of routePoints) {
-    if (!activityById.has(point.activityId) || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) continue;
+    if (!activityById.has(point.activityId) || !Number.isFinite(point.lat) || !Number.isFinite(point.lon) ||
+      Math.abs(point.lat) > 90 || Math.abs(point.lon) > 180) continue;
     if (!byId.has(point.activityId)) byId.set(point.activityId, []);
     byId.get(point.activityId).push(point);
   }

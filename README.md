@@ -94,10 +94,30 @@ with an unknown distance remain available for data-quality review.
   filtered view. Drills, mixed and unknown lengths remain in the denominator,
   even though they are not displayed as a separate stroke. Sessions without
   recorded lengths and open-water sessions do not contribute; coverage is shown.
-- Locally rendered open-water GPS routes when Garmin FIT files contain position
-  records. All routes in the current view are drawn together with start/finish
-  markers on the approximate offline Natural Earth coastline map. It has no streets or local
-  detail, is not suitable for navigation and loads no external map tiles.
+- Open-water GPS routes start on the offline Natural Earth coastline map.
+  Explicitly enable the detailed OpenStreetMap map for zoom, pan and individual
+  route selection. Leaflet is served locally; only online tiles contact
+  `tile.openstreetmap.org`, disclosing the visible area and IP, not the GPS track
+  or swim metrics. Switch back to offline at any time. Not suitable for navigation.
+- Select open-water swims and **Comparar travesías seleccionadas** to load saved
+  FIT samples (not Garmin) and compare complete 250 m splits in elapsed min/100 m.
+  The scrollable charts label every 250 m, share one vertical scale per chart,
+  show measured split markers and smooth only the visual connections without
+  overshooting the endpoints. No line bridges missing splits.
+  Boundary timestamps are linearly interpolated between adjacent recorded
+  distance/time samples, never extrapolated from session averages or GPS geometry.
+  Missing samples, non-increasing timestamps, distance resets and recording gaps
+  over 120 s or 250 m break coverage; incomplete final splits are omitted.
+  Stops are included in elapsed pace, unlike the dashboard's moving pace.
+  Degradation is `(pace / first-500-m pace - 1) × 100`, available only with
+  complete 0–250 and 250–500 m splits in one continuous recording. Disconnected
+  splits cannot form a baseline, 500 m block or consecutive change. A second chart and 500 m block tables
+  compare degradation; summaries show mean pace, variability (population standard
+  deviation / mean), mean absolute consecutive pace change, first post-500 m
+  split slower than baseline, final/maximum degradation, accelerations and
+  recoveries. A recovery is a faster split immediately after a slower consecutive
+  split. These describe recorded performance, not physiological fatigue or a
+  prediction of 14 km endurance. Missing coverage remains explicit.
 - Full metric logbook with sortable columns and distance / pool-length filters;
   FIT status, exclusion flags and review controls remain outside the table.
   The logbook also includes a filtered summary, text search, FIT-status and

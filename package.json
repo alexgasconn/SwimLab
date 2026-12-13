@@ -12,6 +12,7 @@
   "dependencies": {
     "@garmin/fitsdk": "^21.0.0",
     "fflate": "^0.8.2",
+    "leaflet": "^1.9.4",
     "pg": "^8.16.3",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"
