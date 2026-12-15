@@ -1044,6 +1044,8 @@ test('Garmin readiness history recalculates past FIT evidence without using late
     const direct = oceanmanReadiness(rows.filter(a => localDate(a.date) <= asOf), asOf, lengths);
     assert.equal(point.score, direct.score);
     assert.equal(point.evidenceWeight, direct.evidenceWeight);
+    assert.deepEqual(point.checks, direct.checks.map(({ id, title, progress, weight, available }) =>
+      ({ id, title, progress, weight, available })));
   }
   const morning = new Date('2026-11-03T07:00:00');
   assert.equal(oceanmanReadiness(rows, morning, lengths).technique.samples, 2);

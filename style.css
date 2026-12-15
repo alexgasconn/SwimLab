@@ -335,6 +335,12 @@ h3 { font-size: 14px; font-weight: 550; margin: 0; }
 .readiness-trend .guide { stroke: #2a3c48; stroke-dasharray: 4 5; }
 .readiness-trend .readiness-line { fill: none; stroke: var(--teal); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .readiness-trend .readiness-point { fill: #0c1923; stroke: var(--teal); stroke-width: 2; }
+.readiness-trend .readiness-point:hover, .readiness-trend .readiness-point:focus { fill: var(--teal); outline: none; stroke: #fff; cursor: pointer; }
+.readiness-point-detail { padding: 10px 12px; color: var(--muted); font-size: 11px; }
+.readiness-point-detail strong { color: var(--teal); }
+.readiness-point-detail ul { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 10px 0 0; list-style: none; }
+.readiness-detail-date { display: flex; align-items: center; gap: 10px; padding: 0 12px; color: var(--muted); font-size: 12px; }
+.correlation-redundant { background: transparent; }
 .readiness-trend .guide-label, .readiness-trend .date-label { fill: #8fa9ba; font-size: 10px; font-family: inherit; }
 .trend-empty { color: var(--muted); text-align: center; padding: 40px 10px; font-size: 12px; }
 .oceanman-plan-wrap { max-height: 680px; }
@@ -753,7 +759,6 @@ header .subtitle { max-width: 650px; }
 .check-method summary { color: #9fcac9; font-size: 10px; }
 .check-method > p { color: var(--muted); font-size: 10px; line-height: 1.7; margin: 10px 0 0; }
 .readiness-trend { background: radial-gradient(ellipse at 50% 0, rgb(84 219 203 / 7%), transparent 65%); }
-.readiness-trend .readiness-area { fill: url(#readiness-area-gradient); }
 .readiness-trend .readiness-line { filter: drop-shadow(0 3px 6px rgb(84 219 203 / 22%)); }
 .plan-disclosure > summary, .lake-disclosure > summary { color: #d8e9ed; }
 .plan-disclosure > .hint, .lake-disclosure > .hint { margin-top: 18px; }

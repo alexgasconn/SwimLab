@@ -117,7 +117,7 @@
       </article>
       <article class="panel correlation-panel">
         <div class="panel-heading"><div><p class="eyebrow">ANÁLISIS CRUZADO</p><h3>Qué métricas se mueven juntas</h3></div><span>PEARSON · N ≥ 5</span></div>
-        <p class="chart-note">Matriz completa de todas las métricas numéricas de sesión. Verde = relación positiva, violeta = negativa; más color = relación más fuerte. Usa datos filtrados y sólo pares medidos. Varias métricas comparten fórmulas matemáticas: una correlación describe asociación, no demuestra causalidad ni qué entrenar.</p>
+        <p class="chart-note">Métricas clave de sesión, sin duplicar relaciones simétricas. Verde = positiva; violeta = negativa. Usa datos filtrados y pares medidos. Algunas métricas comparten fórmulas; correlación no implica causalidad.</p>
         <div id="performance-correlation-matrix" class="correlation-matrix"></div>
       </article>
       <div class="chart-grid">
@@ -297,7 +297,10 @@
             <button type="button" data-trend-period="month" aria-pressed="false">Mensual</button>
           </div>
         </div>
-        <p class="hint">El modelo Garmin v4 se recalcula para cada fecha sin usar sesiones posteriores. La nueva especificidad OW penaliza una preparación dominada por piscina. Las líneas de 50%, 70% y 85% son referencias visuales, no niveles clínicos de aptitud.</p>
+        <label for="readiness-trend-check">Mostrar evolución de
+          <select id="readiness-trend-check"><option value="overall">Índice general</option></select>
+        </label>
+        <p class="hint">Selecciona un punto para ver el progreso de cada check y su aportación al índice. El modelo se recalcula en cada fecha sin usar sesiones posteriores; las referencias no son niveles clínicos.</p>
         <article class="panel trend-panel"><div id="readiness-trend" class="readiness-trend"></div></article>
       </div>
       <div class="oceanman-section">

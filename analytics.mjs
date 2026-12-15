@@ -949,7 +949,9 @@ export function oceanmanReadinessHistory(activities, asOf = new Date(), lengths 
   return dates.map(date => {
     const end = new Date(Math.min(localDate(`${date}T23:59:59.999`).getTime(), asOf.getTime()));
     const readiness = oceanmanReadiness(rows, end, lengths, windowDays);
-    return { date, score: readiness.score, evidenceWeight: readiness.evidenceWeight };
+    return { date, score: readiness.score, evidenceWeight: readiness.evidenceWeight,
+      checks: readiness.checks.map(({ id, title, progress, weight, available }) =>
+        ({ id, title, progress, weight, available })) };
   });
 }
 

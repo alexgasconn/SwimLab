@@ -1,5 +1,5 @@
 import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, correlationMatrix } from './analytics.mjs';
-import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart } from './charts.js';
+import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart } from './charts.js';
 import { renderActivity } from './activity.js';
 import { swimmerContext } from './ai-export.mjs';
 import { openWaterSplits } from './analytics.mjs';
@@ -180,21 +180,12 @@ function performanceRows(activities, value) {
 }
 function renderPerformanceCorrelations(activities) {
   const definitions = [
-    ['distance', 'Distancia', 'km'], ['movingTime', 'Tiempo en movimiento', 'Mov'], ['elapsedTime', 'Tiempo total', 'Total'],
-    ['timerTime', 'Timer FIT', 'Timer'], ['movingRatio', 'Continuidad', 'Mov%'], ['pace', 'Ritmo', 'Pace'],
-    ['heartRate', 'FC media', 'FC'], ['lengths', 'Largos', 'Largos'], ['strokes', 'Brazadas', 'Braz'],
-    ['spm', 'Brazadas/min', 'SPM'], ['tempo', 'Tempo', 'Tempo'], ['spl', 'Brazadas/largo', 'SPL'],
-    ['dps', 'Distancia/brazada', 'DPS'], ['tpl', 'Tiempo/largo', 'TPL'], ['lpm', 'Largos/min', 'LPM'],
-    ['swolf', 'SWOLF', 'SWOLF'], ['temperature', 'Temperatura media', 'Temp'], ['minTemperature', 'Temperatura mínima', 'MinT'],
-    ['maxTemperature', 'Temperatura máxima', 'MaxT'], ['freestylePct', 'Crol %', 'Crol'], ['breaststrokePct', 'Braza %', 'Braza'],
-    ['backstrokePct', 'Espalda %', 'Esp'], ['butterflyPct', 'Mariposa %', 'Marip'], ['efficiency', 'Swim index', 'Index'],
+    ['distance', 'Distancia', 'Dist'], ['movingRatio', 'Continuidad', 'Mov%'], ['pace', 'Ritmo', 'Ritmo'],
+    ['heartRate', 'FC media', 'FC'], ['dps', 'Distancia/brazada', 'DPS'], ['swolf', 'SWOLF', 'SWOLF'],
+    ['temperature', 'Temperatura media', 'Temp'],
   ].map(([key, label, shortLabel]) => ({ key, label, shortLabel }));
-  const rows = activities.map(activity => ({
-    ...activity,
-    efficiency: activity.pace > 0 && activity.dps > 0 ? 100 / activity.pace * activity.dps : null,
-  }));
-  correlationMatrixChart($('performance-correlation-matrix'), correlationMatrix(rows, definitions),
-    'Correlaciones entre todas las métricas de sesión');
+  correlationMatrixChart($('performance-correlation-matrix'), correlationMatrix(activities, definitions),
+    'Correlaciones entre métricas clave de sesión', { upperTriangle: true });
 }
 function renderPerformanceCharts(activities) {
   sessionMetricChart($('pace-trend'), performanceRows(activities, a => a.pace), {
@@ -616,6 +607,16 @@ function renderOceanman(activities) {
   const readiness = dashboard.readiness;
   readinessChecks = readiness.checks;
   readinessHistory = oceanmanReadinessHistory(activities, now, dataset.lengths, windowDays);
+  const trendSelect = $('readiness-trend-check');
+  const selectedTrend = trendSelect.value;
+  const overall = document.createElement('option');
+  overall.value = 'overall'; overall.textContent = 'Índice general';
+  trendSelect.replaceChildren(overall, ...readiness.checks.map(check => {
+    const option = document.createElement('option');
+    option.value = check.id; option.textContent = check.title;
+    return option;
+  }));
+  trendSelect.value = [...trendSelect.options].some(option => option.value === selectedTrend) ? selectedTrend : 'overall';
   $('readiness-window-note').textContent =
     `Activo: últimos ${windowDays} días; constancia en ${readiness.weekCount} bloques móviles de 7 días. Todas las evidencias del índice quedan dentro de este horizonte.`;
   const percentValue = value => value == null ? '--' : `${oceanmanFormat(value, 1)}%`;
@@ -838,94 +839,7 @@ function percentValueForCheck(value) {
   return value == null ? '--' : `${oceanmanFormat(value, 0)}%`;
 }
 function renderReadinessTrend(history) {
-  const container = $('readiness-trend');
-  container.replaceChildren();
-  const pointsByPeriod = new Map();
-  for (const point of history) {
-    const date = localDate(`${point.date}T12:00:00`);
-    const key = trendPeriod === 'day' ? point.date
-      : trendPeriod === 'week' ? dateKey(new Date(date.getTime() - ((date.getDay() + 6) % 7) * 86400000))
-        : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    pointsByPeriod.set(key, point);
-  }
-  const points = [...pointsByPeriod.values()];
-  if (!points.length) {
-    const empty = document.createElement('p');
-    empty.className = 'trend-empty';
-    empty.textContent = 'Importa tus actividades para empezar a ver la evolución de tu preparación.';
-    container.append(empty);
-    return;
-  }
-  const width = 900, height = 300, left = 54, right = 22, top = 24, bottom = 42;
-  const plotWidth = width - left - right, plotHeight = height - top - bottom;
-  const timestamps = points.map(point => localDate(`${point.date}T12:00:00`).getTime());
-  const span = timestamps.at(-1) - timestamps[0];
-  const x = index => left + (span ? (timestamps[index] - timestamps[0]) / span * plotWidth : plotWidth / 2);
-  const y = score => top + (100 - score) * plotHeight / 100;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `Evolución ${trendPeriod === 'day' ? 'diaria' : trendPeriod === 'week' ? 'semanal' : 'mensual'} del índice de preparación`);
-  const title = document.createElementNS(svg.namespaceURI, 'title');
-  title.textContent = 'Evolución histórica del porcentaje de preparación Oceanman';
-  svg.append(title);
-  const defs = document.createElementNS(svg.namespaceURI, 'defs');
-  const gradient = document.createElementNS(svg.namespaceURI, 'linearGradient');
-  gradient.setAttribute('id', 'readiness-area-gradient');
-  gradient.setAttribute('x1', '0'); gradient.setAttribute('x2', '0'); gradient.setAttribute('y1', '0'); gradient.setAttribute('y2', '1');
-  for (const [offset, opacity] of [['0%', '.28'], ['100%', '0']]) {
-    const stop = document.createElementNS(svg.namespaceURI, 'stop');
-    stop.setAttribute('offset', offset);
-    stop.setAttribute('stop-color', '#54dbcb');
-    stop.setAttribute('stop-opacity', opacity);
-    gradient.append(stop);
-  }
-  defs.append(gradient);
-  svg.append(defs);
-  for (const guide of [50, 70, 85]) {
-    const line = document.createElementNS(svg.namespaceURI, 'line');
-    line.setAttribute('x1', String(left)); line.setAttribute('x2', String(width - right));
-    line.setAttribute('y1', String(y(guide))); line.setAttribute('y2', String(y(guide)));
-    line.setAttribute('class', 'guide');
-    svg.append(line);
-    const label = document.createElementNS(svg.namespaceURI, 'text');
-    label.setAttribute('x', String(left - 8)); label.setAttribute('y', String(y(guide) + 4));
-    label.setAttribute('text-anchor', 'end'); label.setAttribute('class', 'guide-label');
-    label.textContent = `${guide}%`;
-    svg.append(label);
-  }
-  const linePath = points.map((point, index) =>
-    `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(point.score ?? 0).toFixed(1)}`).join(' ');
-  const area = document.createElementNS(svg.namespaceURI, 'path');
-  area.setAttribute('class', 'readiness-area');
-  area.setAttribute('d', `${linePath} L${x(points.length - 1).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`);
-  svg.append(area);
-  const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('class', 'readiness-line');
-  path.setAttribute('d', linePath);
-  svg.append(path);
-  const stride = Math.max(1, Math.ceil(points.length / 80));
-  for (let index = 0; index < points.length; index += stride) {
-    const point = points[index];
-    const circle = document.createElementNS(svg.namespaceURI, 'circle');
-    circle.setAttribute('class', 'readiness-point');
-    circle.setAttribute('cx', String(x(index))); circle.setAttribute('cy', String(y(point.score ?? 0)));
-    circle.setAttribute('r', '3');
-    const detail = document.createElementNS(svg.namespaceURI, 'title');
-    detail.textContent = `${point.date}: ${oceanmanFormat(point.score, 1)}% · cobertura ${point.evidenceWeight}%`;
-    circle.append(detail);
-    svg.append(circle);
-  }
-  for (const index of [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]) {
-    const date = localDate(`${points[index].date}T12:00:00`);
-    const label = document.createElementNS(svg.namespaceURI, 'text');
-    label.setAttribute('x', String(x(index))); label.setAttribute('y', String(height - 12));
-    label.setAttribute('text-anchor', index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle');
-    label.setAttribute('class', 'date-label');
-    label.textContent = date.toLocaleDateString('es-ES');
-    svg.append(label);
-  }
-  container.append(svg);
+  readinessTrendChart($('readiness-trend'), history, trendPeriod, $('readiness-trend-check').value);
 }
 function renderOceanmanPlan(rows, now) {
   const headers = ['# WEEK', 'WEEK', 'KM Obj', 'KM Reals', 'Diff',
@@ -1549,6 +1463,7 @@ for (const button of document.querySelectorAll('[data-trend-period]')) {
     renderReadinessTrend(readinessHistory);
   });
 }
+$('readiness-trend-check').addEventListener('change', () => renderReadinessTrend(readinessHistory));
 $('readiness-window').addEventListener('change', safeRender);
 for (const button of $('record-groups').querySelectorAll('button')) {
   button.addEventListener('click', () => {

@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recordHistoryChart, recordPaceChart, openWaterPaceChart } from './charts.js';
+import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart } from './charts.js';
+import { correlationMatrix, dateKey } from './analytics.mjs';
 
 class Node {
-  constructor(name) { this.name = name; this.children = []; this.attributes = {}; this.style = {}; }
+  constructor(name) { this.name = name; this.children = []; this.attributes = {}; this.style = { setProperty() {} }; this.events = {}; this.dataset = {}; }
   setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(name, callback) { this.events[name] = callback; }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
+  get childElementCount() { return this.children.length; }
 }
 
 test('open-water comparison shares a scale and joins available points without inventing missing splits', () => {
@@ -45,6 +48,67 @@ test('open-water comparison shares a scale and joins available points without in
   } finally {
     globalThis.document = previous;
   }
+});
+
+test('readiness chart exposes every historical breakdown and leaves missing check values as gaps', () => {
+  const previous = globalThis.document;
+  globalThis.document = {
+    createElement: name => new Node(name),
+    createElementNS: (_, name) => new Node(name),
+  };
+  try {
+    const container = new Node('div');
+    const history = [0, 1, 2].map((index) => ({
+      date: `2026-11-0${index + 1}`, score: 20 + index, evidenceWeight: 75,
+      checks: [
+        { id: 'volume', title: 'Volumen', progress: index === 1 ? null : 40 + index * 10, weight: 25, available: index !== 1 },
+        { id: 'technique', title: 'Técnica', progress: null, weight: 5, available: false },
+      ],
+    }));
+    readinessTrendChart(container, history, 'day', 'volume');
+    const [svg, dateLabel, detail] = container.children;
+    const path = svg.children.find(node => node.attributes.class === 'readiness-line');
+    assert.equal((path.attributes.d.match(/M/g) ?? []).length, 2);
+    const points = svg.children.filter(node => node.name === 'circle');
+    assert.equal(points.length, 2);
+    points[0].events.click();
+    assert.match(detail.children[0].textContent, /2026-11-01/);
+    assert.match(detail.children[1].children[0].textContent, /40%.*10 pp de 25 pp/);
+    assert.match(detail.children[1].children[1].textContent, /--/);
+    assert.match(points[0].children[0].textContent, /Volumen: 40%/);
+    const dateSelector = dateLabel.children[0];
+    dateSelector.value = '2026-11-02';
+    dateSelector.events.change();
+    assert.match(detail.children[0].textContent, /2026-11-02/);
+    assert.match(detail.children[1].children[0].textContent, /--/);
+    readinessTrendChart(container, history, 'day', 'overall');
+    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 3);
+    readinessTrendChart(container, history, 'week', 'overall');
+    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 2);
+    const many = Array.from({ length: 120 }, (_, index) => ({
+      ...history[0], date: dateKey(new Date(2026, 0, index + 1)),
+    }));
+    readinessTrendChart(container, many, 'day', 'overall');
+    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 120);
+  } finally { globalThis.document = previous; }
+});
+
+test('compact correlation chart hides self-correlations and mirrored pairs', () => {
+  const previous = globalThis.document;
+  globalThis.document = {
+    createElement: name => new Node(name),
+    createTextNode: text => ({ textContent: text }),
+  };
+  try {
+    const container = new Node('div');
+    const metrics = [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }];
+    const rows = Array.from({ length: 5 }, (_, i) => ({ a: i, b: i * 2 }));
+    correlationMatrixChart(container, correlationMatrix(rows, metrics), 'Test', { upperTriangle: true });
+    const body = container.children[1].children[0].children[1];
+    assert.equal(body.children[0].children[2].textContent, '1.00');
+    assert.equal(body.children[1].children[1].className, 'correlation-redundant');
+    assert.equal(body.children[0].children[1].className, 'correlation-redundant');
+  } finally { globalThis.document = previous; }
 });
 
 test('personal best pace chart labels every target distance, including missing records', () => {

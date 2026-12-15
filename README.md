@@ -48,9 +48,9 @@ with an unknown distance remain available for data-quality review.
   SWOLF, pace, swim index, DPS, HR and temperature trends, plus moving-time and
   moving-ratio distributions. Rolling means and point tooltips make trends easier
   to distinguish from individual-session noise.
-- Performance also includes a full, scrollable Pearson correlation matrix across
-  every meaningful numeric session metric, with sample counts and the five
-  strongest relationships.
+- Performance includes a compact Pearson correlation matrix for distance, moving
+  ratio, pace, heart rate, DPS, SWOLF and temperature. Symmetric duplicates are
+  hidden; sample counts and the five strongest relationships remain available.
 - Training patterns adds weekday/hour heatmaps and charts for weekday frequency,
   weekday volume, start-hour frequency, start-hour volume, monthly distance and
   sessions, environment mix, and pool-length volume.
@@ -157,7 +157,9 @@ with an unknown distance remain available for data-quality review.
   Reversible per-session review and import warnings remain available.
 - Oceanman tab with the supplied 35-week plan, weekday distance, swim-distance
   summaries, four rolling-volume targets, weighted readiness checks and daily /
-  weekly / monthly readiness history. The first screen prioritizes the next check,
+  weekly / monthly readiness history. Each point shows the historical progress and
+  weighted contribution of every check; a selector plots one check or the overall
+  index. Missing check evidence is not plotted as zero. The first screen prioritizes the next check,
   28-day score change, current weekly target, 28-day open-water share, load ratio
   and evaluable OW sessions. The full 35-week matrix and seasonal reference are
   collapsed until needed. It analyzes the full saved history and

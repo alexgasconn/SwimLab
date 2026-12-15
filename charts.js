@@ -1,4 +1,4 @@
-import { histogram, localDate, swolfTrend } from './analytics.mjs';
+import { dateKey, histogram, localDate, swolfTrend } from './analytics.mjs';
 
 const ns = 'http://www.w3.org/2000/svg';
 const colors = { pool: '#54dbcb', open_water: '#9eafff', weekly: '#327e91', rolling: '#f5bc72' };
@@ -444,7 +444,7 @@ export function categoryBarChart(container, rows, { label, yLabel = label, forma
   }
 }
 
-export function correlationMatrixChart(container, matrix, label = 'Matriz de correlaciones') {
+export function correlationMatrixChart(container, matrix, label = 'Matriz de correlaciones', { upperTriangle = false } = {}) {
   container.replaceChildren();
   if (!matrix.length) {
     const empty = document.createElement('p');
@@ -470,14 +470,20 @@ export function correlationMatrixChart(container, matrix, label = 'Matriz de cor
   }
   head.append(header);
   const body = document.createElement('tbody');
-  for (const rowMetric of matrix) {
+  for (const [rowIndex, rowMetric] of matrix.entries()) {
     const row = document.createElement('tr');
     const rowHeader = document.createElement('th');
     rowHeader.scope = 'row'; rowHeader.textContent = rowMetric.shortLabel ?? rowMetric.label;
     rowHeader.title = rowMetric.label; row.append(rowHeader);
-    for (const columnMetric of matrix) {
+    for (const [columnIndex, columnMetric] of matrix.entries()) {
       const result = rowMetric.correlations.get(columnMetric.key);
       const cell = document.createElement('td');
+      if (upperTriangle && columnIndex <= rowIndex) {
+        cell.className = 'correlation-redundant';
+        cell.setAttribute('aria-label', columnIndex === rowIndex ? 'Misma métrica' : 'Relación mostrada arriba');
+        row.append(cell);
+        continue;
+      }
       const value = result?.r;
       cell.textContent = value == null ? '—' : value.toFixed(2);
       if (value != null && rowMetric.key !== columnMetric.key) {
@@ -527,6 +533,117 @@ export function correlationMatrixChart(container, matrix, label = 'Matriz de cor
   }
   insightPanel.append(heading, list);
   container.append(insightPanel, wrap);
+}
+
+export function readinessTrendChart(container, history, period = 'day', selected = 'overall') {
+  container.replaceChildren();
+  const grouped = new Map();
+  for (const point of history) {
+    const date = localDate(`${point.date}T12:00:00`);
+    const monday = new Date(date);
+    monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+    const key = period === 'week' ? dateKey(monday) : period === 'month' ? point.date.slice(0, 7) : point.date;
+    grouped.set(key, point);
+  }
+  const points = [...grouped.values()];
+  if (!points.length) {
+    const empty = document.createElement('p');
+    empty.className = 'trend-empty';
+    empty.textContent = 'Importa tus actividades para empezar a ver la evolución de tu preparación.';
+    container.append(empty);
+    return;
+  }
+  const percent = value => Number.isFinite(value)
+    ? `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)}%` : '--';
+  const pointsLabel = value => Number.isFinite(value)
+    ? `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)} pp` : '--';
+  const valueFor = point => {
+    if (selected === 'overall') return point.score;
+    const check = point.checks.find(item => item.id === selected);
+    return check?.available ? check.progress : null;
+  };
+  const selectedTitle = selected === 'overall' ? 'Índice general'
+    : points.at(-1).checks.find(check => check.id === selected)?.title ?? 'Check';
+  const width = 900, height = 300, left = 54, right = 22, top = 24, bottom = 42;
+  const times = points.map(point => localDate(`${point.date}T12:00:00`).getTime());
+  const span = times.at(-1) - times[0];
+  const x = index => left + (span ? (times[index] - times[0]) / span * (width - left - right) : (width - left - right) / 2);
+  const y = value => top + (100 - value) / 100 * (height - top - bottom);
+  const svg = element('svg', { viewBox: `0 0 ${width} ${height}`, role: 'group',
+    'aria-label': `Evolución de ${selectedTitle}. Selecciona un punto para ver el detalle.` });
+  svg.append(element('title', {}, `Evolución de ${selectedTitle}`));
+  for (const guide of [50, 70, 85]) {
+    svg.append(element('line', { x1: left, x2: width - right, y1: y(guide), y2: y(guide), class: 'guide' }));
+    svg.append(element('text', { x: left - 8, y: y(guide) + 4, 'text-anchor': 'end', class: 'guide-label' }, `${guide}%`));
+  }
+  let linePath = '', previous = false;
+  for (const [index, point] of points.entries()) {
+    const value = valueFor(point);
+    if (!Number.isFinite(value)) { previous = false; continue; }
+    linePath += `${previous ? ' L' : ' M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+    previous = true;
+  }
+  if (linePath) svg.append(element('path', { class: 'readiness-line', d: linePath.trim() }));
+  const detail = document.createElement('div');
+  detail.className = 'readiness-point-detail';
+  detail.setAttribute('aria-live', 'polite');
+  const dateLabel = document.createElement('label');
+  dateLabel.className = 'readiness-detail-date';
+  dateLabel.textContent = 'Fecha del detalle ';
+  const dateSelector = document.createElement('select');
+  for (const point of points) {
+    const option = document.createElement('option');
+    option.value = point.date;
+    option.textContent = localDate(`${point.date}T12:00:00`).toLocaleDateString('es-ES');
+    dateSelector.append(option);
+  }
+  dateLabel.append(dateSelector);
+  const showDetail = point => {
+    dateSelector.value = point.date;
+    const heading = document.createElement('strong');
+    heading.textContent = `${point.date} · Índice ${percent(point.score)} · Cobertura ${percent(point.evidenceWeight)}`;
+    const list = document.createElement('ul');
+    for (const check of point.checks) {
+      const item = document.createElement('li');
+      const progress = check.available ? check.progress : null;
+      const contribution = Number.isFinite(progress) ? progress * check.weight / 100 : null;
+      item.textContent = `${check.title}: ${percent(progress)} · aporta ${pointsLabel(contribution)} de ${pointsLabel(check.weight)}`;
+      list.append(item);
+    }
+    detail.replaceChildren(heading, list);
+  };
+  dateSelector.addEventListener('change', () => {
+    const point = points.find(item => item.date === dateSelector.value);
+    if (point) showDetail(point);
+  });
+  for (const [index, point] of points.entries()) {
+    const value = valueFor(point);
+    if (!Number.isFinite(value)) continue;
+    const circle = element('circle', { class: 'readiness-point', cx: x(index), cy: y(value), r: 4, tabindex: 0,
+      role: 'button', 'aria-label': `${point.date}: ${selectedTitle} ${percent(value)}. Ver detalle de los checks.` });
+    const title = point.checks.map(check => `${check.title}: ${percent(check.available ? check.progress : null)}`).join('\n');
+    circle.append(element('title', {}, `${point.date} · Índice ${percent(point.score)}\n${title}`));
+    circle.addEventListener('click', () => showDetail(point));
+    circle.addEventListener('focus', () => showDetail(point));
+    circle.addEventListener('mouseenter', () => showDetail(point));
+    circle.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showDetail(point); }
+    });
+    svg.append(circle);
+  }
+  for (const index of [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]) {
+    svg.append(element('text', { x: x(index), y: height - 12,
+      'text-anchor': index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle',
+      class: 'date-label' }, localDate(`${points[index].date}T12:00:00`).toLocaleDateString('es-ES')));
+  }
+  if (!linePath) {
+    const empty = document.createElement('p');
+    empty.className = 'trend-empty';
+    empty.textContent = 'No hay datos evaluables para este check en las fechas mostradas.';
+    container.append(empty);
+  }
+  container.append(svg, dateLabel, detail);
+  showDetail(points.at(-1));
 }
 
 function loadLand() {
