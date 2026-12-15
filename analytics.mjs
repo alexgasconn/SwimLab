@@ -851,7 +851,7 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       milestones: [2, 3, 5].map(km => ({ label: `${km} km en una sesión con ≥70% en movimiento`, done: maxSessionKm >= km })),
     },
     {
-      id: 'open-water', title: 'Resistencia reciente en aguas abiertas', weight: 25,
+      id: 'open-water', title: 'Resistencia reciente en aguas abiertas', weight: 12.5,
       value: recentOpenWater.length ? meanOpenWaterKm : null, display: recentOpenWater.length ? `${number(meanOpenWaterKm, 2)} km de media` : '--',
       progress: recentOpenWater.length ? boundedPercent(meanOpenWaterKm / 10 * 100) * freshness(recentOpenWater[0]) : null,
       complete: recentOpenWater.length > 0 && meanOpenWaterKm >= 10 && ageDays(recentOpenWater[0]) === 0,
@@ -862,7 +862,7 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       milestones: [5, 8, 10].map(km => ({ label: `Media de ${km} km`, done: meanOpenWaterKm >= km })),
     },
     {
-      id: 'weekly-volume', title: 'Volumen semanal móvil', weight: 10,
+      id: 'weekly-volume', title: 'Volumen semanal móvil', weight: 25,
       value: hasHistory ? weeklyKm : null, display: hasHistory ? `${number(weeklyKm)} km / 7 días` : '--',
       progress: hasHistory ? boundedPercent(weeklyKm / 20 * 100) : null,
       complete: weeklyKm >= 20, available: hasHistory,
@@ -871,7 +871,7 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       milestones: [10, 15, 20].map(km => ({ label: `${km} km en 7 días`, done: weeklyKm >= km })),
     },
     {
-      id: 'monthly-volume', title: 'Volumen mensual móvil', weight: 10,
+      id: 'monthly-volume', title: 'Volumen mensual móvil', weight: 25,
       value: hasHistory ? monthlyKm : null, display: hasHistory ? `${number(monthlyKm)} km / ${monthlyDays} días` : '--',
       progress: hasHistory ? boundedPercent(monthlyKm / monthlyTarget * 100) : null,
       complete: monthlyKm >= monthlyTarget, available: hasHistory,
@@ -902,7 +902,7 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       })),
     },
     {
-      id: 'specificity', title: 'Especificidad en aguas abiertas', weight: 30,
+      id: 'specificity', title: 'Especificidad en aguas abiertas', weight: 12.5,
       value: openWaterShare, display: openWaterShare == null ? '--' : `${number(openWaterShare)}%`,
       progress: openWaterShare == null ? null : boundedPercent(openWaterShare / 35 * 100),
       complete: openWaterShare != null && openWaterShare >= 35,

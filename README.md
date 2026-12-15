@@ -166,8 +166,8 @@ with an unknown distance remain available for data-quality review.
   future values are uncolored. The cumulative-deficit column is no longer used.
 - Oceanman is a training-evidence index, not medical advice, a validated
   physiological model or a probability of finishing. Weights: long session 10%,
-  recent open-water endurance 25%, weekly volume 10%, monthly volume 10%, continuity 5%,
-  consistency 5%, open-water specificity 30% and FIT technical stability 5%.
+  recent open-water endurance 12.5%, weekly volume 25%, monthly volume 25%, continuity 5%,
+  consistency 5%, open-water specificity 12.5% and FIT technical stability 5%.
   The selected-window OW share prevents a large pool-only volume or a single long OW
   session from inflating race specificity. Missing evidence adds no points
   and its weight is not redistributed; the evaluable weight is shown separately.

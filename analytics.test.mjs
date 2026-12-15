@@ -823,8 +823,21 @@ test('Garmin readiness keeps missing FIT evidence pending without redistributing
   const evidence = [0, 1, 2].map(index => freestyleEvidence(`same-${index}`));
   const readiness = oceanmanReadiness(evidence.map(e => e.activity), oceanmanDate, evidence.flatMap(e => e.lengths));
   assert.ok(Math.abs(readiness.checks.find(check => check.id === 'long-session').progress - 40 * (1 - 12 / 90)) < 1e-8);
-  assert.equal(readiness.evidenceWeight, 75);
+  assert.equal(readiness.evidenceWeight, 87.5);
   assert.ok(readiness.score <= readiness.evidenceWeight);
+});
+
+test('Oceanman readiness gives weekly and monthly volume half the total weight', () => {
+  const readiness = oceanmanReadiness([
+    activity({ date: '2026-11-13T08:00:00', distance: 1000 }),
+  ], oceanmanDate, [], 56);
+  const weights = Object.fromEntries(readiness.checks.map(check => [check.id, check.weight]));
+  assert.equal(weights['weekly-volume'], 25);
+  assert.equal(weights['monthly-volume'], 25);
+  assert.equal(weights['open-water'], 12.5);
+  assert.equal(weights.specificity, 12.5);
+  assert.equal(readiness.checks.reduce((sum, check) => sum + check.weight, 0), 100);
+  assert.ok(Math.abs(readiness.score - (25 * 1 / 20 + 25 * 1 / 75)) < 1e-8);
 });
 
 test('Oceanman specificity rewards open-water share independently from endurance and total volume', () => {
@@ -1024,8 +1037,8 @@ test('Garmin readiness history recalculates past FIT evidence without using late
   const history = oceanmanReadinessHistory(rows, oceanmanDate, lengths);
   assert.equal(history.at(-1).date, '2026-11-13');
   assert.ok(history.every((point, index) => !index || history[index - 1].date < point.date));
-  assert.equal(history[0].evidenceWeight, 65);
-  assert.equal(history[2].evidenceWeight, 75);
+  assert.equal(history[0].evidenceWeight, 77.5);
+  assert.equal(history[2].evidenceWeight, 87.5);
   for (const point of history) {
     const asOf = new Date(`${point.date}T23:59:59`);
     const direct = oceanmanReadiness(rows.filter(a => localDate(a.date) <= asOf), asOf, lengths);
@@ -1034,5 +1047,5 @@ test('Garmin readiness history recalculates past FIT evidence without using late
   }
   const morning = new Date('2026-11-03T07:00:00');
   assert.equal(oceanmanReadiness(rows, morning, lengths).technique.samples, 2);
-  assert.equal(oceanmanReadinessHistory(rows, morning, lengths).at(-1).evidenceWeight, 65);
+  assert.equal(oceanmanReadinessHistory(rows, morning, lengths).at(-1).evidenceWeight, 77.5);
 });
