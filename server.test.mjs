@@ -223,6 +223,9 @@ test('local server serves the offline map and its decoder without an external ti
     assert.match(decoder.contentType, /text\/javascript/);
     assert.match((await get('/world-atlas-license.txt')).text, /Permission to use/);
     assert.equal((await get('/activity.js')).status, 200);
+    assert.match((await get('/health.html')).contentType, /text\/html/);
+    assert.match((await get('/health.js')).contentType, /text\/javascript/);
+    assert.equal((await get('/health-analytics.mjs')).status, 200);
     assert.match((await get('/ai-export.mjs')).contentType, /text\/javascript/);
     assert.equal((await get('/ai-export.mjs')).status, 200);
     assert.match((await get('/leaflet.js')).contentType, /text\/javascript/);
@@ -234,6 +237,41 @@ test('local server serves the offline map and its decoder without an external ti
   } finally {
     server.close();
     await once(server, 'close');
+  }
+});
+
+test('local health endpoint respects origin checks and uses the configured local key', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'swim-health-'));
+  const keyFile = join(directory, 'key');
+  writeFileSync(keyFile, 'local-key');
+  let credential;
+  const fetcher = async (_url, options) => {
+    if (options.method === 'POST') {
+      credential = options.headers.Authorization;
+      return new Response('token', { headers: { 'content-type': 'text/plain' } });
+    }
+    return Response.json([]);
+  };
+  const server = createApp(fetcher, openStore(':memory:'), { keyFile });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const send = origin => new Promise((resolve, reject) => {
+    const req = request(`http://127.0.0.1:${server.address().port}/api/health`, {
+      method: 'POST', headers: { Host: '127.0.0.1:8787', Origin: origin, 'Content-Type': 'application/json' },
+    }, res => { let text = ''; res.on('data', chunk => { text += chunk; }); res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(text) })); });
+    req.on('error', reject);
+    req.end(JSON.stringify({ action: 'night', to: '2026-01-01' }));
+  });
+  try {
+    assert.equal((await send('https://other.invalid')).status, 403);
+    const result = await send('http://127.0.0.1:8787');
+    assert.equal(result.status, 200);
+    assert.equal(result.data.results.sleep.error, null);
+    assert.equal(credential, 'ApiKey local-key');
+  } finally {
+    server.close();
+    await once(server, 'close');
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 

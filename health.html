@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SWIMLAB / Health</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/health.js"></script>
+</head>
+<body>
+<main>
+  <header><div><p class="eyebrow">SWIMLAB / GARMIN CONNECT</p><h1>Health</h1><p class="subtitle">Tendencias personales de salud y recuperación.</p></div><div class="header-actions"><a href="/">← Swim</a></div></header>
+  <article class="panel">
+    <h2>Conectar Garmin</h2>
+    <form id="health-connect">
+      <label id="health-key-label">Personal API key <input id="health-key" type="password" autocomplete="off" placeholder="Opcional si está guardada en el servidor"></label>
+      <label class="checkbox" id="health-remember-label"><input type="checkbox" id="health-remember"> Recordar en este navegador (sin cifrar)</label>
+      <button id="health-load" type="submit">Cargar Health</button>
+    </form>
+    <p class="hint" id="health-privacy">Los datos se consultan directamente a Garmin y no se guardan en la base de datos. Si recuerdas la clave, se guarda sin cifrar en este navegador.</p>
+    <p id="health-status" role="status" aria-live="polite">Conecta Garmin para empezar.</p>
+  </article>
+  <section id="health-content" hidden>
+    <div class="section-heading"><div><p class="eyebrow">RECUPERACIÓN</p><h2>Forma actual</h2></div></div>
+    <p class="hint">Últimos valores disponibles; comparación de los últimos 7 días con los 28 anteriores. No es un diagnóstico médico.</p>
+    <section class="cards" id="health-summary"></section>
+    <section class="panel">
+      <div class="panel-heading"><h2>Detalle de una noche</h2><form id="night-form"><label>Fecha <input type="date" id="night-date" required></label> <button type="submit">Consultar</button></form></div>
+      <p class="hint">Fases de sueño, SpO₂ y lecturas de HRV si Garmin las proporciona.</p>
+      <div id="night-detail">Selecciona una fecha para consultar el detalle.</div>
+    </section>
+    <section class="panel">
+      <div class="panel-heading"><h2>Evolución</h2><div class="controls"><label>Periodo <select id="health-period"><option value="30">30 días</option><option value="90">90 días</option><option value="180">180 días</option><option value="365">365 días</option></select></label><label>Agrupar <select id="health-group"><option value="day">Día</option><option value="week">Semana</option><option value="month">Mes</option></select></label></div></div>
+      <p class="hint">La banda muestra la media ± una desviación de los 28 días anteriores a los últimos 7; requiere 14 lecturas. Es una referencia descriptiva, no un rango clínico.</p>
+      <div id="health-charts" class="chart-grid"></div>
+    </section>
+    <details class="panel"><summary>Diagnóstico y respuestas JSON</summary><p class="hint">Los datos crudos son privados. No los compartas sin revisarlos.</p><div id="health-diagnostics"></div></details>
+  </section>
+</main>
+</body>
+</html>

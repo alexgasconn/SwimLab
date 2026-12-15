@@ -921,7 +921,7 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       available: techniqueAvailable,
       base: techniqueAvailable ? `${techniqueSessions.length} sesiones y ${techniqueSessions.reduce((sum, session) => sum + session.series.length, 0)} series de crol ≥400 m: primer vs último cuarto de cada serie. Mediana por sesión y después entre sesiones. Evidencia por longitud de piscina: ${techniqueSummary}.` :
         `${techniqueSessions.length} sesiones elegibles en ${windowDays} días; requiere ≥3 sesiones con alguna serie continua de crol ≥400 m y largos FIT válidos con brazadas positivas.`,
-      description: 'Últimas cinco sesiones elegibles. Cada descanso, cambio de estilo, largo inválido o hueco superior a 15 s separa series; compara primer y último cuarto dentro de cada serie de crol ≥400 m. Objetivo: ralentización ≤5% y pérdida de DPS ≤5%. Puntúa el peor deterioro (100% hasta 5%, 0% a 15%); SPL, LPM y SWOLF son apoyo. Intensidad y virajes influyen.',
+      description: 'Últimas cinco sesiones elegibles. Cada descanso, cambio de estilo, largo inválido o hueco superior a 15 s separa series; compara primer y último cuarto dentro de cada serie de crol ≥400 m. Objetivo orientativo: ralentización ≤5% y pérdida de DPS ≤5%. Puntúa el peor deterioro (100% hasta 5%, 0% a 15%); SPL, LPM y SWOLF son apoyo. Intensidad y virajes influyen; no mide la técnica general ni predice la preparación para la carrera.',
       milestones: [{ label: 'Ralentización ≤5%', done: paceStable },
         { label: 'Pérdida de DPS ≤5%', done: dpsStable }],
     },

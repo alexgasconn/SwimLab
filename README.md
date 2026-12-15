@@ -19,6 +19,35 @@ progress appears in the connection panel. Reloading the page reconnects to an
 in-progress sync. Stop the server with Ctrl+C. Tests: `npm test`.
 SQLite is experimental in Node 22 and may print a warning.
 
+## Health
+
+Use the **Health** link to open a separate dashboard; **Swim** returns to the
+original view. Locally it uses the same optional `.garmin-api-key` or a manually
+entered key. The optional browser "remember" checkbox stores the key **unencrypted**
+in localStorage; uncheck it and load again to remove it. In cloud deployments
+Health uses the server's `GARMIN_API_KEY`, just like Swim.
+
+Health retrieves data on demand in blocks of at most 28 days, keeps the results
+only in the current page and does not add health data to the database. Large
+periods trigger many Garmin requests; authentication errors and rate limits stop
+the download and already loaded blocks remain visible. Missing metrics are not
+replaced with zero. Diagnostic JSON and sleep details contain sensitive personal
+information. **Cloud access has the same access controls as Swim: this app has
+no user authentication. Anyone who can reach the deployment can request health
+data using the server key. Protect the entire deployment externally or keep it
+private.** The local server remains loopback-only.
+
+The comparison uses available readings from the last 7 calendar days versus the
+preceding 28, showing sample counts. The normal band is that preceding baseline's
+mean ± one population standard deviation and requires 14 readings. The optional
+form index is an illustrative, non-medical indicator, not Garmin's readiness:
+sleep hours, HRV, resting heart rate and stress have equal weights. Each component
+starts at 50 and changes by 2.5 points per 1% improvement or worsening against the
+baseline, clipped to 0–100; lower heart rate and stress count as improvements.
+It requires at least 3 recent readings and 14 baseline readings per component, and
+at least 3 of 4 components overall; coverage is shown. These thresholds and weights
+are heuristic, not validated or suitable for diagnosis or treatment decisions.
+
 ## Dashboard
 
 SwimLab opens directly on the swim dashboard and syncs swimming activities only.
@@ -158,7 +187,7 @@ with an unknown distance remain available for data-quality review.
 - Oceanman tab with the supplied 35-week plan, weekday distance, swim-distance
   summaries, four rolling-volume targets, weighted readiness checks and daily /
   weekly / monthly readiness history. Each point shows the historical progress and
-  weighted contribution of every check; a selector plots one check or the overall
+  weighted contribution of every check in a popup opened from each point; a selector plots one check or the overall
   index. Missing check evidence is not plotted as zero. The first screen prioritizes the next check,
   28-day score change, current weekly target, 28-day open-water share, load ratio
   and evaluable OW sessions. The full 35-week matrix and seasonal reference are

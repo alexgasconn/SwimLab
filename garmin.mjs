@@ -63,6 +63,10 @@ export async function connectGarmin(key, fetcher = fetch) {
   }
   return {
     historyPage,
+    async health(path) {
+      const r = await request(path, authorization, fetcher);
+      return r.json();
+    },
     async history() {
       const activities = [];
       const owners = new Set();

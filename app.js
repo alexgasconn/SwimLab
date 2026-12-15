@@ -741,8 +741,8 @@ function renderOceanmanSignals(dashboard) {
   const signalData = [
     ['Objetivo semanal', dashboard.week.targetKm == null ? '--' : `${oceanmanFormat(dashboard.week.actualKm, 1)} / ${oceanmanFormat(dashboard.week.targetKm, 1)} km`,
       `${oceanmanFormat(dashboard.week.remainingKm, 1)} km pendientes · ${dashboard.week.sessions} sesiones`],
-    ['Cambio del índice', dashboard.readinessDelta == null ? '--' : `${dashboard.readinessDelta >= 0 ? '+' : ''}${oceanmanFormat(dashboard.readinessDelta, 1)} pp`,
-      'Comparado con hace 28 días'],
+    ['Cambio del índice', dashboard.readinessDelta == null ? '--' : `${dashboard.readinessDelta >= 0 ? '+' : ''}${oceanmanFormat(dashboard.readinessDelta, 1)}%`,
+      'Diferencia entre porcentajes respecto a hace 28 días'],
     ['Agua abierta · 28 días', `${oceanmanFormat(dashboard.load.openWater28Km, 1)} km`,
       `${oceanmanFormat(dashboard.load.openWaterShare, 0)}% del volumen registrado`],
     ['Carga A:C', dashboard.load.ratio == null ? '--' : oceanmanFormat(dashboard.load.ratio, 2),

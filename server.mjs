@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connectGarmin, GarminError } from './garmin.mjs';
 import { openStore } from './store.mjs';
+import { healthRequest, HealthInputError } from './health-api.mjs';
 
 export { loadSwimming, normalizeActivities } from './garmin.mjs';
 const origin = 'http://127.0.0.1:8787';
@@ -69,7 +70,7 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
         return;
       }
       if (req.method === 'GET' && req.url === '/api/sync') { json(200, job); return; }
-      if (req.method === 'POST' && ['/api/sync', '/api/review'].includes(req.url)) {
+      if (req.method === 'POST' && ['/api/sync', '/api/review', '/api/health'].includes(req.url)) {
         if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json') {
           json(403, { error: 'Request not allowed.' }); return;
         }
@@ -101,6 +102,16 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
         }
         key = key.trim();
         if (!key || /[\r\n]/.test(key)) { json(400, { error: 'Enter a valid API key or provide one line in .garmin-api-key.' }); return; }
+        if (req.url === '/api/health') {
+          try { json(200, await healthRequest(data, key, fetcher)); }
+          catch (error) {
+            if (error instanceof HealthInputError) { json(400, { error: error.message }); return; }
+            if (error instanceof GarminError) { json(error.status === 429 ? 429 : 502, { error: error.message }); return; }
+            console.error('Health request failed.');
+            json(502, { error: 'Health: error de red o respuesta inválida.' });
+          }
+          return;
+        }
         if (job.state === 'running') { json(409, { error: 'A sync is already running.' }); return; }
         job = { state: 'running', done: 0, total: 0, errors: [], message: 'Retrieving Garmin history...' };
         void sync(key);
@@ -109,6 +120,9 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
       }
       const files = {
         '/': ['index.html', 'text/html'],
+        '/health.html': ['health.html', 'text/html'],
+        '/health.js': ['health.js', 'text/javascript'],
+        '/health-analytics.mjs': ['health-analytics.mjs', 'text/javascript'],
         '/app.js': ['app.js', 'text/javascript'],
         '/charts.js': ['charts.js', 'text/javascript'],
         '/analytics.mjs': ['analytics.mjs', 'text/javascript'],

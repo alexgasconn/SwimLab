@@ -7,6 +7,8 @@ class Node {
   constructor(name) { this.name = name; this.children = []; this.attributes = {}; this.style = { setProperty() {} }; this.events = {}; this.dataset = {}; }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(name, callback) { this.events[name] = callback; }
+  showModal() { this.open = true; }
+  close() { this.open = false; if (this.events.close) this.events.close(); }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   get childElementCount() { return this.children.length; }
@@ -66,30 +68,38 @@ test('readiness chart exposes every historical breakdown and leaves missing chec
       ],
     }));
     readinessTrendChart(container, history, 'day', 'volume');
-    const [svg, dateLabel, detail] = container.children;
+    const [svg, dateLabel, popup] = container.children;
+    const [popupHeader, detail] = popup.children;
     const path = svg.children.find(node => node.attributes.class === 'readiness-line');
     assert.equal((path.attributes.d.match(/M/g) ?? []).length, 2);
-    const points = svg.children.filter(node => node.name === 'circle');
+    const points = svg.children.filter(node => node.attributes.class === 'readiness-point');
     assert.equal(points.length, 2);
+    assert.ok(!popup.open);
     points[0].events.click();
-    assert.match(detail.children[0].textContent, /2026-11-01/);
-    assert.match(detail.children[1].children[0].textContent, /40%.*10 pp de 25 pp/);
+    assert.equal(popup.open, true);
+    assert.match(popupHeader.children[0].textContent, /2026-11-01/);
+    assert.match(detail.children[1].children[0].textContent, /40%.*10% de 25%/);
     assert.match(detail.children[1].children[1].textContent, /--/);
-    assert.match(points[0].children[0].textContent, /Volumen: 40%/);
+    popup.events.keydown({ key: 'Escape', preventDefault() {} });
+    assert.equal(popup.open, false);
+    points[0].events.click();
+    popupHeader.children[1].events.click();
+    assert.equal(popup.open, false);
     const dateSelector = dateLabel.children[0];
     dateSelector.value = '2026-11-02';
     dateSelector.events.change();
-    assert.match(detail.children[0].textContent, /2026-11-02/);
+    assert.equal(popup.open, true);
+    assert.match(popupHeader.children[0].textContent, /2026-11-02/);
     assert.match(detail.children[1].children[0].textContent, /--/);
     readinessTrendChart(container, history, 'day', 'overall');
-    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 3);
+    assert.equal(container.children[0].children.filter(node => node.attributes.class === 'readiness-point').length, 3);
     readinessTrendChart(container, history, 'week', 'overall');
-    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 2);
+    assert.equal(container.children[0].children.filter(node => node.attributes.class === 'readiness-point').length, 2);
     const many = Array.from({ length: 120 }, (_, index) => ({
       ...history[0], date: dateKey(new Date(2026, 0, index + 1)),
     }));
     readinessTrendChart(container, many, 'day', 'overall');
-    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 120);
+    assert.equal(container.children[0].children.filter(node => node.attributes.class === 'readiness-point').length, 120);
   } finally { globalThis.document = previous; }
 });
 

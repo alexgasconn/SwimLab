@@ -555,8 +555,6 @@ export function readinessTrendChart(container, history, period = 'day', selected
   }
   const percent = value => Number.isFinite(value)
     ? `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)}%` : '--';
-  const pointsLabel = value => Number.isFinite(value)
-    ? `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)} pp` : '--';
   const valueFor = point => {
     if (selected === 'overall') return point.score;
     const check = point.checks.find(item => item.id === selected);
@@ -584,13 +582,34 @@ export function readinessTrendChart(container, history, period = 'day', selected
     previous = true;
   }
   if (linePath) svg.append(element('path', { class: 'readiness-line', d: linePath.trim() }));
+  const popup = document.createElement('dialog');
+  popup.className = 'readiness-popup';
+  popup.setAttribute('aria-labelledby', 'readiness-popup-title');
+  const popupHeader = document.createElement('div');
+  popupHeader.className = 'readiness-popup-header';
+  const heading = document.createElement('h3');
+  heading.id = 'readiness-popup-title';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'readiness-popup-close';
+  close.setAttribute('aria-label', 'Cerrar detalle');
+  close.textContent = '×';
+  close.addEventListener('click', () => popup.close());
+  popup.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); popup.close(); }
+  });
+  popupHeader.append(heading, close);
   const detail = document.createElement('div');
   detail.className = 'readiness-point-detail';
-  detail.setAttribute('aria-live', 'polite');
+  popup.append(popupHeader, detail);
   const dateLabel = document.createElement('label');
   dateLabel.className = 'readiness-detail-date';
-  dateLabel.textContent = 'Fecha del detalle ';
+  dateLabel.textContent = 'Abrir detalle por fecha ';
   const dateSelector = document.createElement('select');
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Seleccionar fecha';
+  dateSelector.append(placeholder);
   for (const point of points) {
     const option = document.createElement('option');
     option.value = point.date;
@@ -599,37 +618,37 @@ export function readinessTrendChart(container, history, period = 'day', selected
   }
   dateLabel.append(dateSelector);
   const showDetail = point => {
-    dateSelector.value = point.date;
-    const heading = document.createElement('strong');
-    heading.textContent = `${point.date} · Índice ${percent(point.score)} · Cobertura ${percent(point.evidenceWeight)}`;
+    heading.textContent = `Preparación · ${point.date}`;
+    const summary = document.createElement('p');
+    summary.textContent = `Índice ${percent(point.score)} · Cobertura ${percent(point.evidenceWeight)}`;
     const list = document.createElement('ul');
     for (const check of point.checks) {
       const item = document.createElement('li');
       const progress = check.available ? check.progress : null;
       const contribution = Number.isFinite(progress) ? progress * check.weight / 100 : null;
-      item.textContent = `${check.title}: ${percent(progress)} · aporta ${pointsLabel(contribution)} de ${pointsLabel(check.weight)}`;
+      item.textContent = `${check.title}: ${percent(progress)} · aporta ${percent(contribution)} de ${percent(check.weight)} al índice`;
       list.append(item);
     }
-    detail.replaceChildren(heading, list);
+    detail.replaceChildren(summary, list);
+    if (!popup.open) popup.showModal();
   };
   dateSelector.addEventListener('change', () => {
     const point = points.find(item => item.date === dateSelector.value);
     if (point) showDetail(point);
   });
+  popup.addEventListener('close', () => { dateSelector.value = ''; });
   for (const [index, point] of points.entries()) {
     const value = valueFor(point);
     if (!Number.isFinite(value)) continue;
-    const circle = element('circle', { class: 'readiness-point', cx: x(index), cy: y(value), r: 4, tabindex: 0,
+    const target = element('g', { class: 'readiness-point', tabindex: 0,
       role: 'button', 'aria-label': `${point.date}: ${selectedTitle} ${percent(value)}. Ver detalle de los checks.` });
-    const title = point.checks.map(check => `${check.title}: ${percent(check.available ? check.progress : null)}`).join('\n');
-    circle.append(element('title', {}, `${point.date} · Índice ${percent(point.score)}\n${title}`));
-    circle.addEventListener('click', () => showDetail(point));
-    circle.addEventListener('focus', () => showDetail(point));
-    circle.addEventListener('mouseenter', () => showDetail(point));
-    circle.addEventListener('keydown', event => {
+    target.append(element('circle', { cx: x(index), cy: y(value), r: 10, class: 'readiness-point-hit' }),
+      element('circle', { cx: x(index), cy: y(value), r: 4, class: 'readiness-point-marker' }));
+    target.addEventListener('click', () => showDetail(point));
+    target.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showDetail(point); }
     });
-    svg.append(circle);
+    svg.append(target);
   }
   for (const index of [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]) {
     svg.append(element('text', { x: x(index), y: height - 12,
@@ -642,8 +661,7 @@ export function readinessTrendChart(container, history, period = 'day', selected
     empty.textContent = 'No hay datos evaluables para este check en las fechas mostradas.';
     container.append(empty);
   }
-  container.append(svg, dateLabel, detail);
-  showDetail(points.at(-1));
+  container.append(svg, dateLabel, popup);
 }
 
 function loadLand() {

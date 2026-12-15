@@ -151,6 +151,17 @@ progress { width: 100%; margin-top: 10px; accent-color: var(--teal); height: 6px
 .cards span { font-size: 12px; color: #aec1cd; }
 .cards strong { display: block; font-size: clamp(25px, 2.8vw, 38px); margin: 14px 0 10px; font-weight: 600; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
 .cards small { display: block; font-size: 10px; line-height: 1.6; color: var(--muted); }
+.cards small.health-good { color: var(--positive); }
+.cards small.health-bad { color: var(--negative); }
+.health-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.health-line { fill: none; stroke: var(--teal); stroke-width: 2; }
+.health-point { fill: var(--teal); }
+.health-point:focus { outline: none; stroke: var(--violet); stroke-width: 4; }
+.health-band { fill: var(--teal); opacity: .13; }
+.health-trend { stroke: var(--violet); stroke-width: 2; stroke-dasharray: 6 5; }
+.health-axis { fill: var(--muted); font-size: 11px; }
+#health-diagnostics pre, #night-detail pre { overflow: auto; max-height: 24rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+#health-diagnostics details { margin: 8px 0; }
 .stroke-overview { padding: 24px; }
 .stroke-overview h2 { font-size: 19px; }
 .stroke-bar { display: flex; height: 12px; overflow: hidden; background: #223b47; border-radius: 10px; margin: 22px 0; }
@@ -334,11 +345,17 @@ h3 { font-size: 14px; font-weight: 550; margin: 0; }
 .readiness-trend svg { width: 100%; height: auto; display: block; min-height: 220px; }
 .readiness-trend .guide { stroke: #2a3c48; stroke-dasharray: 4 5; }
 .readiness-trend .readiness-line { fill: none; stroke: var(--teal); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
-.readiness-trend .readiness-point { fill: #0c1923; stroke: var(--teal); stroke-width: 2; }
-.readiness-trend .readiness-point:hover, .readiness-trend .readiness-point:focus { fill: var(--teal); outline: none; stroke: #fff; cursor: pointer; }
-.readiness-point-detail { padding: 10px 12px; color: var(--muted); font-size: 11px; }
-.readiness-point-detail strong { color: var(--teal); }
-.readiness-point-detail ul { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 10px 0 0; list-style: none; }
+.readiness-point { cursor: pointer; outline: none; }
+.readiness-point-hit { fill: transparent; stroke: none; }
+.readiness-point-marker { fill: #0c1923; stroke: var(--teal); stroke-width: 2; pointer-events: none; }
+.readiness-point:hover .readiness-point-marker, .readiness-point:focus .readiness-point-marker { fill: var(--teal); stroke: #fff; }
+.readiness-popup { width: min(580px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #142630; color: #e8f0f3; }
+.readiness-popup::backdrop { background: rgb(0 0 0 / 65%); }
+.readiness-popup-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.readiness-popup-header h3 { margin: 0; font-size: 16px; }
+.readiness-popup-close { padding: 3px 10px; font-size: 20px; }
+.readiness-point-detail { color: var(--muted); font-size: 12px; }
+.readiness-point-detail ul { display: grid; gap: 8px; padding: 0; list-style: none; }
 .readiness-detail-date { display: flex; align-items: center; gap: 10px; padding: 0 12px; color: var(--muted); font-size: 12px; }
 .correlation-redundant { background: transparent; }
 .readiness-trend .guide-label, .readiness-trend .date-label { fill: #8fa9ba; font-size: 10px; font-family: inherit; }
@@ -557,6 +574,7 @@ footer { color: #6f8a9b; font-size: 10px; line-height: 1.9; margin: 32px 0 10px;
   :root { color-scheme: light; color: #172a33; background: #f3f7f8; --muted: #526977; --line: #d3e0e4; --teal: #087f78; --violet: #5967be; }
   body { background: radial-gradient(ellipse at 75% 0, #dceff0 0, transparent 38%), #f3f7f8; }
   .panel, .cards article, .summary-card, .rolling-card, .readiness-check { background: linear-gradient(145deg, #fff, #f3f7f8); }
+  .readiness-popup { background: #fff; color: #172a33; }
   input, select { background: #fff; color: #172a33; border-color: #b7cbd1; }
   .badge { color: #34545e; background: #e5eff1; border-color: #c9dade; }
   .tabs button { color: #526977; }

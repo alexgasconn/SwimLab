@@ -6,6 +6,9 @@ await writeFile('public/index.html', html.replace(/<html lang="[^"]+">/, '<html 
 for (const file of ['app.js', 'activity.js', 'charts.js', 'analytics.mjs', 'ai-export.mjs', 'style.css']) {
   await copyFile(file, `public/${file}`);
 }
+const health = await readFile('health.html', 'utf8');
+await writeFile('public/health.html', health.replace(/<html lang="[^"]+">/, '<html lang="es" data-storage="cloud">'));
+for (const file of ['health.js', 'health-analytics.mjs']) await copyFile(file, `public/${file}`);
 for (const [source, target] of [
   ['node_modules/world-atlas/land-10m.json', 'land-10m.json'],
   ['node_modules/topojson-client/dist/topojson-client.min.js', 'topojson-client.js'],
