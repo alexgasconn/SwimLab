@@ -1,5 +1,6 @@
 .env
 .env.*
+.garmin-api-key
 node_modules/
 public/
 .vercel/

@@ -11,8 +11,10 @@ npm ci
 npm start
 ```
 
-Open <http://127.0.0.1:8787>. Paste a **Garmin Personal API** key and select
-**Sync Garmin + FIT**. The first import retrieves your swim history and FIT files;
+Open <http://127.0.0.1:8787>. Paste a **Garmin Personal API** key, or put it
+alone on one line in `.garmin-api-key` in the project root and leave the input
+blank. Select **Sync Garmin + FIT**. The file is ignored by Git and read on each
+sync; a key entered in the form takes precedence. The first import retrieves your swim history and FIT files;
 progress appears in the connection panel. Reloading the page reconnects to an
 in-progress sync. Stop the server with Ctrl+C. Tests: `npm test`.
 SQLite is experimental in Node 22 and may print a warning.
@@ -94,21 +96,31 @@ with an unknown distance remain available for data-quality review.
   filtered view. Drills, mixed and unknown lengths remain in the denominator,
   even though they are not displayed as a separate stroke. Sessions without
   recorded lengths and open-water sessions do not contribute; coverage is shown.
-- Open-water GPS routes start on the offline Natural Earth coastline map.
-  Explicitly enable the detailed OpenStreetMap map for zoom, pan and individual
-  route selection. Leaflet is served locally; only online tiles contact
+- Open-water GPS routes always open together on the online OpenStreetMap map,
+  with zoom and pan. This tab uses all saved OW history regardless of the global
+  date/environment filters, while respecting the excluded-session toggle.
+  The map and FIT samples load when the tab opens, not on other dashboard tabs.
+  Leaflet is served locally; only online tiles contact
   `tile.openstreetmap.org`, disclosing the visible area and IP, not the GPS track
-  or swim metrics. Switch back to offline at any time. Not suitable for navigation.
-- Select open-water swims and **Comparar travesías seleccionadas** to load saved
-  FIT samples (not Garmin) and compare complete 250 m splits in elapsed min/100 m.
+  or swim metrics. Not suitable for navigation.
+- All saved open-water swims **over 500 m** are automatically loaded and initially
+  enabled for comparison. Checkboxes toggle individual swims; enable/disable all
+  or a selected year with the group controls. Changing visibility does not reload
+  FIT samples or change a swim's color. Samples come from saved storage, not Garmin.
+  Complete 250 m splits use FIT distance/time in moving min/100 m, excluding
+  stationary intervals (no recorded distance advance). A pause inside an interval
+  with distance advance cannot be separated exactly; this is sample-derived moving
+  pace, not a redistribution of Garmin's whole-session moving-time summary.
   The scrollable charts label every 250 m, share one vertical scale per chart,
   show measured split markers and smooth only the visual connections without
-  overshooting the endpoints. No line bridges missing splits.
+  overshooting the endpoints. Each swim has one continuous visual line through
+  its available points, including across missing splits; this does not create
+  measured points or include those gaps in the numerical analysis.
   Boundary timestamps are linearly interpolated between adjacent recorded
   distance/time samples, never extrapolated from session averages or GPS geometry.
-  Missing samples, non-increasing timestamps, distance resets and recording gaps
-  over 120 s or 250 m break coverage; incomplete final splits are omitted.
-  Stops are included in elapsed pace, unlike the dashboard's moving pace.
+  There are no arbitrary 120 s / 250 m recording cutoffs. Missing samples,
+  non-increasing timestamps and distance resets still invalidate numerical
+  coverage; incomplete final splits are omitted.
   Degradation is `(pace / first-500-m pace - 1) × 100`, available only with
   complete 0–250 and 250–500 m splits in one continuous recording. Disconnected
   splits cannot form a baseline, 500 m block or consecutive change. A second chart and 500 m block tables
@@ -117,7 +129,10 @@ with an unknown distance remain available for data-quality review.
   split slower than baseline, final/maximum degradation, accelerations and
   recoveries. A recovery is a faster split immediately after a slower consecutive
   split. These describe recorded performance, not physiological fatigue or a
-  prediction of 14 km endurance. Missing coverage remains explicit.
+  prediction of 14 km endurance. Missing coverage remains explicit. The compact
+  summary emphasizes numeric metrics and total/evaluated distance, with a sticky
+  date link and full activity name/ID on hover; block and acceleration details are
+  expandable.
 - Full metric logbook with sortable columns and distance / pool-length filters;
   FIT status, exclusion flags and review controls remain outside the table.
   The logbook also includes a filtered summary, text search, FIT-status and
@@ -149,11 +164,11 @@ with an unknown distance remain available for data-quality review.
   respects the global excluded-session toggle; plan weekly volumes are shown in km.
   Daily distance cells share a blue heat scale across all 35 weeks; zero and
   future values are uncolored. The cumulative-deficit column is no longer used.
-- Oceanman **Garmin v4** is a training-evidence index, not medical advice, a validated
+- Oceanman is a training-evidence index, not medical advice, a validated
   physiological model or a probability of finishing. Weights: long session 10%,
-  recent open-water endurance 25%, weekly volume 20%, continuity 5%,
+  recent open-water endurance 25%, weekly volume 10%, monthly volume 10%, continuity 5%,
   consistency 5%, open-water specificity 30% and FIT technical stability 5%.
-  The 8-week OW share prevents a large pool-only volume or a single long OW
+  The selected-window OW share prevents a large pool-only volume or a single long OW
   session from inflating race specificity. Missing evidence adds no points
   and its weight is not redistributed; the evaluable weight is shown separately.
   The Lago d'Orta June climate panel is a static reference supplied for planning,
@@ -263,45 +278,42 @@ Whole-session records and rankings highlight elapsed time and show moving pace
 separately when available. The ranking criteria are unchanged.
 When lengths are unavailable, the dashboard says so instead of displaying a fake record.
 
-## Oceanman Garmin v4
+## Oceanman readiness
 
-Long session, endurance, continuity and technique use the selected 28, 56, 90 or
-180-day horizon (56 by default). Volume, consistency and specificity use the complete Monday-Sunday
-weeks inside that chosen horizon, with
-unrecorded weeks counting as zero. The final targets remain 20 km/week and 10 km
-open water, not the current phase's weekly plan target. History is recomputed with
-this model at each saved session date and today, using no later sessions; timestamps
-on the chart use a real date scale. History is not a record of past model versions.
+Every check uses only the selected 28, 56, 90 or 180-day horizon (56 by default),
+up to the evaluation time. Calendar days include today. The history chart recomputes
+the current model at each saved session date and today, without later sessions;
+it is not a record of past model versions.
 
-- Long session replaces the former 14K projection: maximum recent pool/OW session
-  distance with valid timing, >=1.5 km and >=70% moving/total time. Progress is
-  distance / 5 km, capped at 100%. All strokes contribute, FIT is not required.
-  This can include intervals and does not predict race time or uninterrupted endurance.
-- OW endurance is the longest recent >=2 km session with valid timing and >=70%
-  moving/total time. Old records and long rested sessions do not complete the check.
-  The 70% minimum permits up to 30% recorded non-moving time; it is a relaxed
-  evidence threshold, not proof of uninterrupted swimming.
-- Continuity uses a median of at least three complete >=1.5 km pool/OW sessions
-  with valid timing, including every style and planned rests between intervals.
-  Progress runs from zero at 50% moving/total to 100% at 70%.
-- Session freestyle stability replaces technical stability under continuous fatigue:
-  last five eligible sessions (at least three), each with >=400 m and >=16 valid
-  freestyle lengths. First/last quarters of those lengths are compared **within
-  the same session, stroke and pool length**, even with intervening rests or styles.
-  Lengths must have valid non-overlapping timestamps, plausible pace (30-900 s/100 m),
-  the recorded pool length, and positive strokes; invalid lengths are omitted.
-  This describes session stability, not continuous fatigue; workout intensity,
-  warm-up, drills, wall push-offs and rests can change the result.
-- Open-water specificity is the share of total distance recorded in OW across the
-  last eight complete weeks, independent from maximum OW distance and total volume.
-  Progress reaches 100% at 35% OW; zero recorded OW evaluates as zero rather than
-  missing evidence when another swimming volume exists.
-  Pace slowdown and DPS loss must each be <=5%; the worse deterioration drives
-  progress from 100% at <=5% to zero at >=15%. These are explicit heuristic
-  tolerances, not physiological thresholds. DPS, SPL, LPM and SWOLF are displayed
-  by pool length as supporting evidence, not duplicate scores. No absolute
-  SWOLF/SPL target or cross-pool comparison is used. Heart-rate averages alone no
-  longer generate an "efficiency" score across dissimilar swims.
+- Long session: among recent pool/OW sessions >=1.5 km with valid timing and >=70%
+  moving/total time, pick the highest score: distance / 5 km (capped at 100%),
+  multiplied by freshness. Freshness is `1 - elapsed calendar days / window days`.
+  This may include intervals and does not predict race time.
+- OW endurance: average the distances of up to the three latest OW sessions >=2 km
+  with valid timing and >=70% moving/total time. Divide by 10 km, cap at 100%, and
+  multiply by the freshness of the latest eligible session using the same formula.
+  The latest session's distance and age are shown. The 70% minimum permits rests;
+  it does not prove uninterrupted swimming.
+- Weekly and monthly volume: moving totals over 7 and 30 calendar days, with
+  reference targets of 20 and 75 km. For a 28-day horizon the monthly check uses
+  28 days and a proportionate target of 70 km. These are not prescriptions to
+  increase load suddenly and may overlap in the index.
+- Continuity: median moving/total time in at least three recent >=1.5 km pool/OW
+  sessions with valid timing; 50% or less scores zero and 70% scores 100%.
+- Consistency: count 7-day blocks ending today, requiring >=3 sessions in at least
+  75% of the `floor(window / 7)` blocks.
+- OW specificity: share of total distance in OW within the selected horizon.
+  Progress reaches 100% at 35%; no OW is zero when other swim volume exists.
+- Freestyle stability: from the latest five eligible pool sessions (at least three),
+  use continuous freestyle series >=400 m. A recorded rest, change of stroke,
+  invalid length, sequence gap, overlap over 0.5 s or timing gap over 15 s splits
+  a series. Each length must have a plausible pace (30–900 s/100 m), the recorded
+  pool length, valid timing and positive strokes. Compare the first and last
+  quarters of each series, take the median change across series within each session,
+  then the median across sessions. Pace slowdown and DPS loss must each be <=5%;
+  the worse deterioration scores 100% at <=5% and zero at >=15%. DPS, SPL, LPM
+  and SWOLF are supporting evidence, not additional scores. These are heuristics;
+  intensity, warm-up, drills and turns affect the comparison.
 
 These checks cannot measure fueling, navigation, cold tolerance, recovery or the
 actual race conditions; volume windows are distance totals, not a clinical ATL model.
@@ -353,11 +365,14 @@ FIT requests are sequential with a 750 ms gap. This is not a guarantee against
 Garmin quotas: respect any displayed `Retry-After` delay before syncing again.
 
 Only allowlisted swim metrics, names, local start times, pool lengths and available
-open-water GPS points are persisted. No profile details, keys, access tokens or
-downloaded FIT files are stored. On the first sync after upgrading, saved open-water
+open-water GPS points are persisted in the database. No profile details, keys,
+access tokens or downloaded FIT files are stored there. On the first sync after upgrading, saved open-water
 activities are re-imported to check for route points; unavailable FIT exports remain
 visible as import warnings.
-Keys/tokens live only in memory during sync. The **unencrypted database contains
+If you use `.garmin-api-key`, your Personal API key is stored there unencrypted;
+Git ignores it, but a forced `git add -f`, backups, or cloud folder synchronization
+can still expose it. Restrict access to the file. The temporary Garmin access token
+exists only in memory during sync. The **unencrypted database contains
 personal health data and may contain precise GPS routes**: protect it and its
 WAL/SHM sidecars and backups.
 CSV exports also contain personal data; choose a safe download location.

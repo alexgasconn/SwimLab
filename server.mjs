@@ -13,7 +13,7 @@ const safeError = error => {
   return allowed.test(error.message) ? error.message : 'Local storage, network or response error. Check the database is writable and try again.';
 };
 
-export function createApp(fetcher = fetch, store = openStore()) {
+export function createApp(fetcher = fetch, store = openStore(), { keyFile = new URL('.garmin-api-key', import.meta.url) } = {}) {
   let job = { state: 'idle', done: 0, total: 0, errors: [], message: 'Ready to sync.' };
   async function sync(key) {
     try {
@@ -89,10 +89,21 @@ export function createApp(fetcher = fetch, store = openStore()) {
           json(200, { saved: true }); return;
         }
         if (job.state === 'running') { json(409, { error: 'A sync is already running.' }); return; }
-        const key = data?.apiKey;
-        if (typeof key !== 'string' || !key.trim() || /[\r\n]/.test(key)) { json(400, { error: 'Enter a valid API key.' }); return; }
+        let key = data?.apiKey;
+        if (key !== undefined && typeof key !== 'string') { json(400, { error: 'Enter a valid API key.' }); return; }
+        if (!key?.trim()) {
+          try { key = await readFile(keyFile, 'utf8'); }
+          catch (error) {
+            if (error.code === 'ENOENT') { json(400, { error: 'Enter an API key or create the local .garmin-api-key file.' }); return; }
+            console.error('Cannot read the local Garmin API key file.');
+            json(500, { error: 'Cannot read the local .garmin-api-key file. Check its permissions.' }); return;
+          }
+        }
+        key = key.trim();
+        if (!key || /[\r\n]/.test(key)) { json(400, { error: 'Enter a valid API key or provide one line in .garmin-api-key.' }); return; }
+        if (job.state === 'running') { json(409, { error: 'A sync is already running.' }); return; }
         job = { state: 'running', done: 0, total: 0, errors: [], message: 'Retrieving Garmin history...' };
-        void sync(key.trim());
+        void sync(key);
         json(202, job);
         return;
       }

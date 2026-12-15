@@ -377,7 +377,23 @@ h3 { font-size: 14px; font-weight: 550; margin: 0; }
 .split-chart { overflow-x: auto; margin: 20px 0; }
 .split-chart > svg { width: 100%; display: block; }
 .voyage-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 10px; }
-#route-swims { display: block; width: 100%; margin: 10px 0; }
+.voyage-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.voyage-controls label { display: grid; gap: 5px; }
+.voyage-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px; margin: 14px 0; }
+.voyage-toggle { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.voyage-toggle:has(input:not(:checked)) { opacity: 0.6; }
+.voyage-toggle input { flex: 0 0 auto; }
+.voyage-toggle span { font-size: 12px; }
+.voyage-metrics { width: 100%; }
+.voyage-metrics th { white-space: normal; min-width: 85px; font-size: 11px; text-align: right; padding: 12px 8px; }
+.voyage-metrics td { font-size: 15px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding: 12px 8px; }
+.voyage-metrics th:first-child, .voyage-metrics td:first-child { width: 100px; min-width: 100px; text-align: left; position: sticky; left: 0; background: #142630; z-index: 2; }
+.voyage-metrics th:first-child { z-index: 3; }
+.voyage-metrics td:first-child { font-size: 12px; }
+#route-pace-analysis details { margin: 12px 0; }
+@media (prefers-color-scheme: light) {
+  .voyage-metrics th:first-child, .voyage-metrics td:first-child { background: #f3f7f8; }
+}
 .logbook-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .logbook-filters label { display: grid; gap: 7px; }
 .logbook-filters input, .logbook-filters select { font-size: 12px; }

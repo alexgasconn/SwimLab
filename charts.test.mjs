@@ -9,7 +9,7 @@ class Node {
   replaceChildren(...children) { this.children = children; }
 }
 
-test('open-water comparison uses a shared pace scale, labels every 250 m and never bridges missing splits', () => {
+test('open-water comparison shares a scale and joins available points without inventing missing splits', () => {
   const previous = globalThis.document;
   globalThis.document = {
     createElement: name => new Node(name),
@@ -28,7 +28,7 @@ test('open-water comparison uses a shared pace scale, labels every 250 m and nev
     const paths = svg.children.filter(node => node.name === 'path');
     assert.equal(paths.length, 1);
     assert.match(paths[0].attributes.d, / C/);
-    assert.equal((paths[0].attributes.d.match(/ C/g) ?? []).length, 1);
+    assert.equal((paths[0].attributes.d.match(/ C/g) ?? []).length, 2);
     const dots = svg.children.filter(node => node.name === 'circle');
     assert.equal(dots.length, 4);
     assert.equal(dots[0].attributes.cy, dots[3].attributes.cy);
@@ -37,7 +37,8 @@ test('open-water comparison uses a shared pace scale, labels every 250 m and nev
     openWaterPaceChart(container, [{ activity: { name: 'Broken' }, splits: [
       { distance: 250, pace: 120, runIndex: 0 }, { distance: 500, pace: 130, runIndex: 1 },
     ] }]);
-    assert.equal(container.children[0].children.filter(node => node.name === 'path').length, 0);
+    assert.equal(container.children[0].children.filter(node => node.name === 'path').length, 1);
+    assert.equal(container.children[0].children.filter(node => node.name === 'circle').length, 2);
     openWaterPaceChart(container, voyages, true);
     assert.equal(container.children[0].name, 'p');
     assert.match(container.children[0].textContent, /No eligible data/);

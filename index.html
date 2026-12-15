@@ -81,9 +81,9 @@
       <summary>Connect &amp; sync <span>Garmin Personal API</span></summary>
       <form id="connect">
         <label for="key" id="key-label">Personal API key</label>
-        <div class="controls"><input id="key" type="password" placeholder="Paste your personal API key" autocomplete="off" required><button id="submit">Sync Garmin + FIT</button><button type="button" id="demo" class="secondary">Explore demo</button><button type="button" id="cached" class="secondary">Load saved data</button></div>
+        <div class="controls"><input id="key" type="password" placeholder="API key (optional if saved locally)" autocomplete="off"><button id="submit">Sync Garmin + FIT</button><button type="button" id="demo" class="secondary">Explore demo</button><button type="button" id="cached" class="secondary">Load saved data</button></div>
       </form>
-      <p class="hint" id="connection-note">Sync saves activity metrics, pool lengths and available open-water GPS points to a local SQLite database outside OneDrive. No account password, API keys or tokens are stored. Existing FIT files are cached; failed imports retry on the next sync.</p>
+      <p class="hint" id="connection-note">Leave the key blank to use the optional local .garmin-api-key file. This file is unencrypted and ignored by Git. Activity metrics, pool lengths and available GPS points are saved in local SQLite; FIT imports are cached and failed imports retry.</p>
       <progress id="progress" max="1" value="0" hidden aria-label="FIT import progress"></progress>
     </details>
     <p class="hint">Sessions shorter than 500 m are hidden throughout the dashboard, not deleted from storage.</p>
@@ -172,19 +172,26 @@
     </section>
     <section id="tab-routes" class="tab-panel" role="tabpanel" aria-labelledby="routes-tab" hidden>
       <div class="section-heading"><div><p class="eyebrow">04 / OPEN WATER</p><h2>Rutas y resistencia en aguas abiertas</h2></div><span class="badge">GPS / FIT</span></div>
-      <p class="hint">Start offline, or explicitly enable the detailed OpenStreetMap map with zoom and pan. Online tiles disclose the visible map area and your IP to the tile provider, not your GPS track or swim metrics. FIT exports without GPS points cannot be drawn.</p>
+      <p class="hint">OpenStreetMap muestra todas las rutas guardadas, con zoom y desplazamiento. Esta vista usa todo el historial OW, sin filtros de fecha o entorno; respeta la exclusión de sesiones. Las teselas revelan al proveedor la zona visible y tu IP, no la ruta GPS ni tus métricas.</p>
       <p id="route-count" class="hint"></p>
       <article class="panel route-panel"><div id="route-map" class="route-map"></div></article>
-      <p class="hint">Map data: Natural Earth / <a class="text-link" href="/world-atlas-license.txt">World Atlas license</a> / <a class="text-link" href="/topojson-license.txt">TopoJSON license</a>. Not suitable for navigation.</p>
+      <p class="hint">Mapa: © OpenStreetMap contributors / <a class="text-link" href="/leaflet-license.txt">Leaflet license</a>. No apto para navegación.</p>
       <article class="panel">
         <h2>Evolución del ritmo por distancia</h2>
-        <p class="hint">Elapsed pace in min/100 m for complete 250 m splits, including stops. Boundary times are interpolated only between adjacent recorded FIT distance/time samples, never extrapolated. Missing data, distance resets and gaps over 120 s or 250 m break coverage. Curves only guide the eye; dots and analysis use unsmoothed splits. Positive degradation means slower, not proof of physiological fatigue.</p>
-        <label>Travesías a comparar (selección múltiple)<select id="route-swims" multiple size="6"></select></label>
-        <button id="compare-routes" class="secondary">Comparar travesías seleccionadas</button>
+        <p class="hint">Todas las travesías guardadas de más de 500 m, activadas inicialmente. Ritmo /100 m calculado con distancia y tiempo FIT, excluyendo intervalos sin avance; no se reparte la media Garmin entre tramos. Se interpolan los límites de 250 m dentro de los datos registrados, sin extrapolar. Las curvas unen visualmente los puntos disponibles, incluso sobre huecos: no crean puntos ni mediciones en esos huecos. Las pausas dentro de un intervalo con avance no se pueden separar exactamente.</p>
+        <div class="voyage-controls">
+          <button id="routes-show-all" class="secondary">Activar todas</button>
+          <button id="routes-hide-all" class="secondary">Desactivar todas</button>
+          <label>Grupo por año<select id="route-group"></select></label>
+          <button id="routes-show-group" class="secondary">Activar grupo</button>
+          <button id="routes-hide-group" class="secondary">Desactivar grupo</button>
+          <button id="compare-routes" class="secondary" hidden>Reintentar carga</button>
+        </div>
+        <div id="route-swims" class="voyage-toggles" role="group" aria-label="Activar o desactivar travesías"></div>
         <p id="route-pace-status" class="hint" role="status"></p>
         <div id="route-pace-chart" class="split-chart"></div>
         <h3>Degradación respecto a los primeros 500 m</h3>
-        <p class="hint">Baseline: elapsed pace over 0–500 m, requiring both complete splits in one continuous recording. Degradation = (split pace / baseline − 1) × 100. No baseline means no degradation estimate.</p>
+        <p class="hint">Base: ritmo en movimiento de 0–500 m, con ambos tramos completos en una grabación continua. Degradación = (ritmo / base − 1) × 100. Un valor positivo indica ralentización, no un diagnóstico de fatiga. Sin base no se estima degradación.</p>
         <div id="route-degradation-chart" class="split-chart"></div>
         <div id="route-pace-analysis" class="table-wrap"></div>
       </article>
@@ -247,7 +254,7 @@
           <p>14 km en 6 horas. El diagnóstico combina distancia, volumen, continuidad, constancia, especificidad OW y estabilidad técnica.</p>
           <div class="race-facts"><span><b id="oceanman-days">--</b> días restantes</span><span>Ritmo de corte <b id="oceanman-cutoff-pace">2:34 /100 m</b></span></div></div>
         <div class="readiness-total"><span>PREPARACIÓN</span><strong id="readiness-score">--</strong>
-          <small id="readiness-passed">0 de 7 checks superados</small><small id="readiness-coverage"></small></div>
+          <small id="readiness-passed">0 de 8 checks superados</small><small id="readiness-coverage"></small></div>
       </div>
       <div class="oceanman-model-controls panel">
         <label>Vigencia de los checks
@@ -275,10 +282,10 @@
         <div class="section-heading"><div><p class="eyebrow">PREPARACIÓN / CHECKS</p><h2>Checks Oceanman 14K</h2></div></div>
         <p class="hint">El índice no redistribuye pesos cuando faltan datos. Abre “Por qué y cómo se mide” en cada check para ver el criterio.</p>
         <div class="check-filters" aria-label="Filtrar checks">
-          <button type="button" data-check-filter="all" aria-pressed="true">Todos (7)</button>
+          <button type="button" data-check-filter="all" aria-pressed="true">Todos (8)</button>
           <button type="button" data-check-filter="completed" aria-pressed="false">Superados (0)</button>
           <button type="button" data-check-filter="progress" aria-pressed="false">En progreso (0)</button>
-          <button type="button" data-check-filter="pending" aria-pressed="false">Pendientes (7)</button>
+          <button type="button" data-check-filter="pending" aria-pressed="false">Pendientes (8)</button>
         </div>
         <div id="readiness-checks" class="readiness-checks"></div>
       </div>

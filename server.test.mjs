@@ -6,7 +6,7 @@ import { createApp } from './server.mjs';
 import { connectGarmin, normalizeActivities, extractFitMetrics, decodeFit } from './garmin.mjs';
 import { openStore } from './store.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -256,6 +256,7 @@ test('HTTP rejects cross-origin writes, persists async sync, and reports FIT fai
       res.on('data', chunk => { text += chunk; });
       res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(text) }));
     });
+
     req.on('error', reject);
     req.end(body === undefined ? undefined : JSON.stringify(body));
   });
@@ -281,5 +282,60 @@ test('HTTP rejects cross-origin writes, persists async sync, and reports FIT fai
   } finally {
     server.close();
     await once(server, 'close');
+  }
+});
+
+test('local sync reads an ignored key file only when no key is supplied', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'swim-key-'));
+  const keyFile = join(dir, '.garmin-api-key');
+  const authorizations = [];
+  const fetcher = async (url, options) => {
+    if (options.method === 'POST') {
+      authorizations.push(options.headers.Authorization);
+      return new Response('temporary-token', { headers: { 'Content-Type': 'text/plain' } });
+    }
+    return Response.json([]);
+  };
+  const server = createApp(fetcher, openStore(':memory:'), { keyFile });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const localRequest = (path, body) => new Promise((resolve, reject) => {
+    const req = request(`${base}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Host: '127.0.0.1:8787', Origin: 'http://127.0.0.1:8787', 'Content-Type': 'application/json' },
+    }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(text) }));
+    });
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const finish = async () => {
+    for (let i = 0; i < 50; i++) {
+      const { data } = await localRequest('/api/sync');
+      if (data.state !== 'running') return data;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('Sync did not finish.');
+  };
+  try {
+    assert.equal((await localRequest('/api/sync', {})).status, 400);
+    writeFileSync(keyFile, 'first-key\nsecond-key\n');
+    assert.equal((await localRequest('/api/sync', {})).status, 400);
+    writeFileSync(keyFile, 'file-key\n');
+    assert.equal((await localRequest('/.garmin-api-key')).status, 404);
+    assert.equal((await localRequest('/api/sync', {})).status, 202);
+    assert.equal((await finish()).state, 'complete');
+    assert.equal((await localRequest('/api/sync', { apiKey: 'manual-key' })).status, 202);
+    assert.equal((await finish()).state, 'complete');
+    assert.deepEqual(authorizations, ['ApiKey file-key', 'ApiKey manual-key']);
+    assert.ok(!JSON.stringify(await localRequest('/api/data')).includes('file-key'));
+  } finally {
+    server.close();
+    await once(server, 'close');
+    rmSync(dir, { recursive: true, force: true });
   }
 });

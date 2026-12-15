@@ -26,6 +26,9 @@ let activityOpenedFromDashboard = false;
 let activityReturnFocus = null;
 let routeComparisonRequest = 0;
 const routeRecordCaches = new WeakMap();
+let routeSource = null, routeIncludeExcluded = null;
+let routeSwims = [], routeVoyages = [], routeLoadSummary = '';
+const hiddenRouteIds = new Set();
 const format = (value, digits = 1) => value == null || !Number.isFinite(value) ? '--' : new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value);
 const oceanmanFormat = (value, digits = 1) => value == null || !Number.isFinite(value) ? '--' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
 const percent = value => value == null ? '--' : `${format(value, 1)}%`;
@@ -288,44 +291,71 @@ function renderStrokeMix(mix) {
   }
 }
 function renderRoutes() {
+  if ($('tab-routes').hidden) return;
+  const include = $('outliers').checked;
+  if (routeSource === dataset && routeIncludeExcluded === include) return;
+  const newSource = routeSource !== dataset;
+  routeSource = dataset; routeIncludeExcluded = include;
   ++routeComparisonRequest;
+  if (newSource) hiddenRouteIds.clear();
+  const allSwims = annotateOutliers(dataset.activities)
+    .filter(a => a.type === 'open_water' && (include || !a.excluded))
+    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
   const counts = new Map();
   for (const point of dataset.routePoints ?? []) {
     if (Number.isFinite(point.lat) && Number.isFinite(point.lon)) counts.set(point.activityId, (counts.get(point.activityId) ?? 0) + 1);
   }
-  const routes = visible.filter(a => a.type === 'open_water' && counts.get(a.id) >= 2)
-    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
-  $('route-count').textContent = `${routes.length} recorded routes in this view. Hover or focus a route for session details.`;
+  const routes = allSwims.filter(a => counts.get(a.id) >= 2);
+  $('route-count').textContent = `${routes.length} rutas GPS de todo el historial. Pulsa una ruta para ver su travesía.`;
   routeMap($('route-map'), routes, dataset.routePoints ?? []);
-  const selector = $('route-swims');
-  const previous = new Set([...selector.selectedOptions].map(option => option.value));
-  const swims = visible.filter(a => a.type === 'open_water')
-    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
-  selector.replaceChildren();
-  swims.forEach((activity, index) => {
-    const option = document.createElement('option');
-    option.value = activity.id;
-    option.textContent = `${activity.date?.slice(0, 10)} / ${activity.name} / ${format(activity.distance, 0)} m`;
-    option.selected = previous.size ? previous.has(activity.id) : index < 5;
-    selector.append(option);
+  routeSwims = allSwims.filter(a => a.distance > 500);
+  routeVoyages = [];
+  routeLoadSummary = routeSwims.length ? 'Cargando muestras FIT guardadas…' : 'Sin travesías OW de más de 500 m.';
+  $('route-swims').replaceChildren();
+  routeSwims.forEach((activity, index) => {
+    const label = document.createElement('label'), input = document.createElement('input');
+    label.className = 'voyage-toggle';
+    label.style.color = voyageColor(index);
+    label.title = `${activity.name} / ID ${activity.id}`;
+    input.type = 'checkbox'; input.value = activity.id; input.checked = !hiddenRouteIds.has(activity.id);
+    input.addEventListener('change', () => {
+      if (input.checked) hiddenRouteIds.delete(activity.id);
+      else hiddenRouteIds.add(activity.id);
+      updateRouteComparison();
+    });
+    const text = document.createElement('span');
+    text.textContent = `${activity.date?.slice(0, 10)} · ${format(activity.distance / 1000, 2)} km`;
+    label.append(input, text);
+    $('route-swims').append(label);
   });
-  $('compare-routes').disabled = !swims.length;
+  const group = $('route-group');
+  group.replaceChildren();
+  for (const year of [...new Set(routeSwims.map(a => a.date?.slice(0, 4)).filter(Boolean))]) {
+    const option = document.createElement('option'); option.value = year; option.textContent = year; group.append(option);
+  }
   $('route-pace-status').className = 'hint';
-  $('route-pace-status').textContent = swims.length
-    ? 'Select swims and compare to load their saved FIT samples. No Garmin request is made.'
-    : 'No open-water swims match the current filters.';
-  openWaterPaceChart($('route-pace-chart'), []);
-  openWaterPaceChart($('route-degradation-chart'), [], true);
-  $('route-pace-analysis').replaceChildren();
+  $('compare-routes').hidden = true;
+  updateRouteComparison();
+  if (routeSwims.length) void loadRouteComparison();
+}
+
+function updateRouteComparison() {
+  const voyages = routeVoyages.filter(voyage => !hiddenRouteIds.has(voyage.activity.id));
+  const active = routeSwims.filter(activity => !hiddenRouteIds.has(activity.id)).length;
+  for (const input of $('route-swims').querySelectorAll('input')) input.checked = !hiddenRouteIds.has(input.value);
+  openWaterPaceChart($('route-pace-chart'), voyages);
+  openWaterPaceChart($('route-degradation-chart'), voyages, true);
+  renderRouteAnalysis(voyages);
+  $('route-pace-status').textContent = `${demo ? 'DEMO SINTÉTICO. ' : ''}${active}/${routeSwims.length} travesías activadas. ${routeLoadSummary}`;
 }
 
 function renderRouteAnalysis(voyages) {
   const container = $('route-pace-analysis');
   container.replaceChildren();
   const table = document.createElement('table'), head = document.createElement('thead'), header = document.createElement('tr');
-  for (const text of ['Travesía', 'Tramos / metros evaluados', 'Media /100 m', 'Base 0–500 m', 'Variabilidad (%)',
-    'Cambio consecutivo (s/100 m)', 'Primer tramo más lento que base', 'Última degradación', 'Máxima degradación',
-    'Aceleraciones / recuperaciones (m)']) {
+  table.className = 'voyage-metrics';
+  for (const text of ['Fecha', 'km / evaluados', 'Ritmo /100 m', 'Base 500 m', 'Variab.', 'Δ tramo (s)', '1ª caída (m)',
+    'Degrad. final / máx.']) {
     const cell = document.createElement('th'); cell.textContent = text; header.append(cell);
   }
   head.append(header); table.append(head);
@@ -334,17 +364,22 @@ function renderRouteAnalysis(voyages) {
     const row = document.createElement('tr');
     const degradations = voyage.splits.map(split => split.degradation).filter(Number.isFinite);
     const cells = [
-      `${voyage.activity.date?.slice(0, 10)} / ${voyage.activity.name}`,
-      `${voyage.splits.length} / ${voyage.splits.length * 250} m`,
+      voyage.activity.date?.slice(0, 10) ?? '--',
+      `${format(voyage.activity.distance / 1000, 2)} / ${format(voyage.splits.length / 4, 2)}`,
       paceLabel(voyage.meanPace), paceLabel(voyage.baseline), percent(voyage.variability),
       format(voyage.consistency, 1),
       voyage.firstSlowdown == null ? '--' : `${voyage.firstSlowdown - 250}–${voyage.firstSlowdown} m`,
-      percent(voyage.splits.at(-1)?.degradation), degradations.length ? percent(Math.max(...degradations)) : '--',
-      `${voyage.accelerations.join(', ') || '--'} / ${voyage.recoveries.join(', ') || '--'}`,
+      `${percent(voyage.splits.at(-1)?.degradation)} / ${degradations.length ? percent(Math.max(...degradations)) : '--'}`,
     ];
     for (const [i, text] of cells.entries()) {
       const cell = document.createElement('td'); cell.textContent = text;
-      if (i === 0) cell.style.color = voyageColor(index);
+      if (i === 0) {
+        const link = document.createElement('a');
+        link.href = `#activity=${encodeURIComponent(voyage.activity.id)}`;
+        link.textContent = text; link.title = `${voyage.activity.name} / ID ${voyage.activity.id}`;
+        link.style.color = voyage.color ?? voyageColor(index);
+        cell.replaceChildren(link);
+      }
       row.append(cell);
     }
     body.append(row);
@@ -352,11 +387,15 @@ function renderRouteAnalysis(voyages) {
   table.append(body); container.append(table);
   const note = document.createElement('p');
   note.className = 'hint';
-  note.textContent = 'Lower mean pace is faster; lower variability and mean absolute consecutive change indicate more stable recorded splits. Compare similar distances and conditions: missing splits do not count as endurance, and a slowdown is not a physiological fatigue diagnosis. Recovery means a faster split immediately after a slower consecutive split. -- means insufficient evidence.';
+  note.textContent = 'km / evaluados = distancia total / distancia de tramos completos. Menor ritmo es más rápido; menor variabilidad y Δ absoluto entre tramos consecutivos indica estabilidad. Las líneas son continuas solo visualmente: los huecos no aportan datos al análisis. Compara distancias y condiciones similares. -- = evidencia insuficiente. Nombre completo al pasar el cursor por la fecha.';
   container.append(note);
   for (const voyage of voyages) {
     const details = document.createElement('details'), summary = document.createElement('summary');
-    summary.textContent = `${voyage.activity.date?.slice(0, 10)} / ${voyage.activity.name}: bloques de 500 m`;
+    summary.textContent = `${voyage.activity.date?.slice(0, 10)} · ${format(voyage.activity.distance / 1000, 2)} km · bloques y cambios`;
+    summary.title = voyage.activity.name;
+    const changes = document.createElement('p');
+    changes.className = 'hint';
+    changes.textContent = `Aceleraciones (m): ${voyage.accelerations.join(', ') || '--'}. Recuperaciones tras un tramo más lento (m): ${voyage.recoveries.join(', ') || '--'}.`;
     const blocks = document.createElement('table');
     const heading = document.createElement('tr');
     for (const text of ['Distancia', 'Ritmo /100 m', 'Degradación']) {
@@ -370,21 +409,16 @@ function renderRouteAnalysis(voyages) {
       }
       blocks.append(row);
     }
-    details.append(summary, blocks); container.append(details);
+    details.append(summary, changes, blocks); container.append(details);
   }
 }
 
-$('compare-routes').addEventListener('click', async () => {
+async function loadRouteComparison() {
   const request = ++routeComparisonRequest, source = dataset, synthetic = demo;
-  const ids = new Set([...$('route-swims').selectedOptions].map(option => option.value));
-  const swims = visible.filter(activity => activity.type === 'open_water' && ids.has(activity.id))
-    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
-  if (!swims.length) {
-    $('route-pace-status').textContent = 'Select at least one open-water swim.';
-    return;
-  }
+  const swims = routeSwims;
   $('compare-routes').disabled = true;
-  $('route-pace-status').textContent = `Loading saved FIT samples for ${swims.length} swims…`;
+  routeLoadSummary = `Cargando muestras FIT de ${swims.length} travesías…`;
+  updateRouteComparison();
   if (!routeRecordCaches.has(source)) routeRecordCaches.set(source, new Map());
   const cache = routeRecordCaches.get(source), results = new Map(), errors = [];
   let next = 0;
@@ -395,21 +429,33 @@ $('compare-routes').addEventListener('click', async () => {
         if (!cache.has(activity.id)) cache.set(activity.id, synthetic
           ? { records: (source.records ?? []).filter(record => record.activityId === activity.id) }
           : await api(`/api/data?id=${encodeURIComponent(activity.id)}`));
-        results.set(activity.id, openWaterSplits(activity, cache.get(activity.id).records));
+        results.set(activity.id, { ...openWaterSplits(activity, cache.get(activity.id).records),
+          color: voyageColor(swims.indexOf(activity)) });
       } catch (error) {
         errors.push(`${activity.date?.slice(0, 10)} / ${activity.name}: ${error.message}`);
       }
     }
   }));
   if (request !== routeComparisonRequest || source !== dataset) return;
-  const voyages = swims.flatMap(activity => results.has(activity.id) ? [results.get(activity.id)] : []);
-  openWaterPaceChart($('route-pace-chart'), voyages);
-  openWaterPaceChart($('route-degradation-chart'), voyages, true);
-  renderRouteAnalysis(voyages);
-  const missing = voyages.filter(voyage => !voyage.splits.length).length;
-  $('route-pace-status').textContent = `${synthetic ? 'SYNTHETIC DEMO. ' : ''}${voyages.length} swims analyzed; ${missing} without complete 250 m splits.${errors.length ? ` Failed to load: ${errors.join('; ')}` : ''}`;
+  routeVoyages = swims.flatMap(activity => results.has(activity.id) ? [results.get(activity.id)] : []);
+  const missing = routeVoyages.filter(voyage => !voyage.splits.length).length;
+  routeLoadSummary = `${routeVoyages.length} analizadas; ${missing} sin tramos completos.${errors.length ? ` Error de carga: ${errors.join('; ')}` : ''}`;
   $('route-pace-status').className = errors.length ? 'warning' : 'hint';
   $('compare-routes').disabled = false;
+  $('compare-routes').hidden = !errors.length;
+  updateRouteComparison();
+}
+$('compare-routes').addEventListener('click', () => { void loadRouteComparison(); });
+for (const [id, enabled, grouped] of [
+  ['routes-show-all', true, false], ['routes-hide-all', false, false],
+  ['routes-show-group', true, true], ['routes-hide-group', false, true],
+]) $(id).addEventListener('click', () => {
+  for (const activity of routeSwims) {
+    if (grouped && activity.date?.slice(0, 4) !== $('route-group').value) continue;
+    if (enabled) hiddenRouteIds.delete(activity.id);
+    else hiddenRouteIds.add(activity.id);
+  }
+  updateRouteComparison();
 });
 function renderSummary(summary, savedOpenWater) {
   const container = $('environment-summary');
@@ -571,7 +617,7 @@ function renderOceanman(activities) {
   readinessChecks = readiness.checks;
   readinessHistory = oceanmanReadinessHistory(activities, now, dataset.lengths, windowDays);
   $('readiness-window-note').textContent =
-    `Activo: ${windowDays} días y ${readiness.weekCount} semanas completas. La tirada OW, continuidad, técnica y especificidad son siempre recientes dentro de este horizonte.`;
+    `Activo: últimos ${windowDays} días; constancia en ${readiness.weekCount} bloques móviles de 7 días. Todas las evidencias del índice quedan dentro de este horizonte.`;
   const percentValue = value => value == null ? '--' : `${oceanmanFormat(value, 1)}%`;
   renderOverviewDashboard(dashboard);
   $('oceanman-days').textContent = oceanmanFormat(dashboard.race.daysToRace, 0);
@@ -627,18 +673,19 @@ function oceanmanPriority(dashboard) {
     .sort((a, b) => b.weight * (100 - (b.progress ?? 0)) - a.weight * (100 - (a.progress ?? 0)))[0];
   if (!check) return {
     title: 'Base de evidencia completa',
-    note: 'Los seis checks registrados están superados. Mantén la carga estable y revisa la progresión, no solo el total.',
+    note: 'Todos los checks están superados. Mantén la carga estable y revisa la progresión, no solo el total.',
     current: `${dashboard.readiness.checks.length} / ${dashboard.readiness.checks.length} checks`, target: 'Mantener y no asumir sobrecarga', progress: 100,
   };
   const nextMilestone = check.milestones?.find(item => !item.done)?.label ?? 'Próximo hito';
   const plans = {
     'long-session': ['Amplía la tirada larga', 'La distancia máxima reciente es la palanca más rápida para aportar evidencia de resistencia básica.'],
     'open-water': ['Prioriza una tirada en aguas abiertas', 'La práctica específica en OW pesa más que añadir otro volumen equivalente en piscina.'],
-    'weekly-volume': ['Construye una base semanal', 'El índice mira ocho semanas completas; evita depender de un único pico aislado.'],
+    'weekly-volume': ['Construye una base semanal', 'El índice mira los últimos siete días; evita aumentos bruscos de carga.'],
+    'monthly-volume': ['Construye una base mensual', 'El volumen móvil refleja la carga reciente sin depender de un único día.'],
     continuity: ['Mejora la continuidad registrada', 'En sesiones de 1,5 km o más, busca una mayor proporción de tiempo en movimiento, sin confundirlo con nado ininterrumpido.'],
     consistency: ['Cierra semanas con frecuencia', 'Tres o más sesiones por semana generan una señal de constancia más útil que una semana aislada.'],
     specificity: ['Aumenta el trabajo en aguas abiertas', 'El volumen total en piscina no sustituye la adaptación al entorno, al neopreno, la orientación y las condiciones de la carrera.'],
-    technique: ['Añade sesiones de crol con FIT completo', 'El modelo necesita largos válidos con recuento de brazadas para medir estabilidad dentro de sesión.'],
+    technique: ['Añade series de crol con FIT completo', 'El modelo necesita series continuas de al menos 400 m con largos válidos y recuento de brazadas.'],
   };
   const [title, note] = plans[check.id];
   return { title, note, current: check.display, target: nextMilestone, progress: check.progress ?? 0 };
@@ -1378,6 +1425,7 @@ function activateTab(tab, moveFocus = false) {
     candidate.tabIndex = active ? 0 : -1;
     $(candidate.getAttribute('aria-controls')).hidden = !active;
   }
+  if (tab.id === 'routes-tab') renderRoutes();
   if (moveFocus) tab.focus();
 }
 function closeActivity() {

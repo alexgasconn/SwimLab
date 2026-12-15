@@ -16,16 +16,15 @@ export const voyageColor = index => `hsl(${(index * 137.508 + 165) % 360}, 65%, 
 export function openWaterPaceChart(container, voyages, degradation = false) {
   const valid = voyages.flatMap(voyage => voyage.splits.filter(split =>
     Number.isFinite(degradation ? split.degradation : split.pace)));
-  const label = degradation ? 'Degradation (%) vs first 500 m' : 'Elapsed pace (min/100 m)';
+  const label = degradation ? 'Degradation (%) vs first 500 m' : 'Moving pace (min/100 m)';
   const svg = chart(container, `${label} every 250 m. Lower is faster.`, !valid.length);
   if (!svg) return;
-  const maxDistance = Math.max(...valid.map(split => split.distance));
+  const maxDistance = valid.reduce((max, split) => Math.max(max, split.distance), 0);
   const width = Math.max(W, 90 + maxDistance / 250 * 52);
   svg.setAttribute('viewBox', `0 0 ${width} ${H}`);
   svg.style.minWidth = `${width}px`;
-  const values = valid.map(split => degradation ? split.degradation : split.pace);
-  const min = Math.min(...values, ...(degradation ? [0] : []));
-  const max = Math.max(...values, ...(degradation ? [0] : []));
+  const min = valid.reduce((min, split) => Math.min(min, degradation ? split.degradation : split.pace), degradation ? 0 : Infinity);
+  const max = valid.reduce((max, split) => Math.max(max, degradation ? split.degradation : split.pace), degradation ? 0 : -Infinity);
   const padding = (max - min) * 0.12 || (degradation ? 1 : 5);
   const yMin = degradation ? min - padding : Math.max(0, min - padding), yMax = max + padding;
   const x = distance => margin.left + distance / maxDistance * (width - margin.left - margin.right);
@@ -45,8 +44,7 @@ export function openWaterPaceChart(container, voyages, degradation = false) {
   const legend = document.createElement('div');
   legend.className = 'voyage-legend';
   voyages.forEach((voyage, index) => {
-    const color = voyageColor(index), points = [];
-    let previous = null, previousRun = null;
+    const color = voyage.color ?? voyageColor(index), points = [];
     const flush = () => {
       if (points.length > 1) {
         let d = `M${points[0].x},${points[0].y}`;
@@ -60,11 +58,8 @@ export function openWaterPaceChart(container, voyages, degradation = false) {
     };
     for (const split of voyage.splits) {
       const value = degradation ? split.degradation : split.pace;
-      if (!Number.isFinite(value)) { flush(); previous = null; continue; }
-      if (previous != null && (split.distance - previous !== 250 || split.runIndex !== previousRun)) flush();
+      if (!Number.isFinite(value)) continue;
       points.push({ x: x(split.distance), y: y(value) });
-      previous = split.distance;
-      previousRun = split.runIndex;
     }
     flush();
     const name = `${voyage.activity.date?.slice(0, 10) ?? ''} / ${voyage.activity.name}`;
@@ -77,7 +72,8 @@ export function openWaterPaceChart(container, voyages, degradation = false) {
     }
     const item = document.createElement('span');
     item.style.color = color;
-    item.textContent = `${name}${voyage.splits.length ? '' : ' (no complete splits)'}${degradation && voyage.baseline == null ? ' (no 0–500 m baseline)' : ''}`;
+    item.title = name;
+    item.textContent = `${voyage.activity.date?.slice(0, 10) ?? ''} · ${number(voyage.activity.distance / 1000)} km${voyage.splits.length ? '' : ' (sin tramos)'}${degradation && voyage.baseline == null ? ' (sin base)' : ''}`;
     legend.append(item);
   });
   container.append(legend);
@@ -578,32 +574,17 @@ export function routeMap(container, activities, routePoints) {
   const eligible = activities.filter(activity => activity.type === 'open_water' &&
     routePoints.filter(point => point.activityId === activity.id && Number.isFinite(point.lat) &&
       Number.isFinite(point.lon) && Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180).length >= 2);
-  if (!eligible.length) { offlineRouteMap(container, activities, routePoints); return; }
-  const controls = document.createElement('div');
-  controls.className = 'map-controls';
-  const label = document.createElement('label');
-  label.textContent = 'Route / Ruta ';
-  const select = document.createElement('select');
-  for (const [value, text] of [['', 'All routes / Todas'], ...eligible.map(activity =>
-    [activity.id, `${activity.date?.slice(0, 10)} / ${activity.name}`])]) {
-    const option = document.createElement('option');
-    option.value = value; option.textContent = text; select.append(option);
-  }
-  label.append(select);
-  const toggle = document.createElement('button');
-  toggle.className = 'secondary';
-  toggle.textContent = 'Enable online map / Activar mapa online';
+  if (!eligible.length) { chart(container, 'Open-water GPS routes', true); return; }
   const notice = document.createElement('p');
   notice.className = 'hint';
-  notice.textContent = 'Online map: OpenStreetMap receives tile requests for the visible area and your IP, not your GPS track or metrics. Offline remains available.';
+  notice.textContent = 'Todas las rutas GPS. OpenStreetMap recibe solicitudes de teselas de la zona visible y tu IP, no la ruta GPS ni tus métricas.';
   const host = document.createElement('div');
-  host.className = 'offline-route-map';
+  host.className = 'online-route-map';
   const warning = document.createElement('p');
   warning.className = 'warning';
   warning.setAttribute('role', 'alert');
-  controls.append(label, toggle);
-  container.append(controls, notice, host, warning);
-  let online = false, map = null, resize = null, observer = null;
+  container.append(notice, host, warning);
+  let map = null, resize = null, observer = null;
   const cleanup = () => {
     resize?.disconnect(); observer?.disconnect();
     map?.remove(); map = null;
@@ -611,11 +592,9 @@ export function routeMap(container, activities, routePoints) {
   routeCleanup.set(container, cleanup);
   const render = () => {
     cleanup(); warning.textContent = ''; host.replaceChildren();
-    const selected = select.value ? eligible.filter(activity => activity.id === select.value) : eligible;
-    host.className = online ? 'online-route-map' : 'offline-route-map';
-    if (!online) { offlineRouteMap(host, selected, routePoints); return; }
+    const selected = eligible;
     if (!globalThis.L) {
-      warning.textContent = 'Online map library unavailable. Reload or use the offline map.';
+      warning.textContent = 'No se ha cargado OpenStreetMap. Recarga la página para volver a intentarlo.';
       return;
     }
     map = globalThis.L.map(host, { scrollWheelZoom: false });
@@ -623,7 +602,7 @@ export function routeMap(container, activities, routePoints) {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       referrerPolicy: 'no-referrer',
     }).on('tileerror', () => {
-      warning.textContent = 'Some map tiles could not load. Check your connection or switch to the offline map; GPS routes remain visible.';
+      warning.textContent = 'No se han podido cargar algunas teselas. Comprueba tu conexión; las rutas GPS siguen visibles.';
     }).addTo(map);
     const bounds = [];
     const origin = routePoints.find(point => point.activityId === selected[0].id && Number.isFinite(point.lon)).lon;
@@ -647,12 +626,6 @@ export function routeMap(container, activities, routePoints) {
     observer = new MutationObserver(() => { if (!host.isConnected) cleanup(); });
     observer.observe(document.body, { childList: true, subtree: true });
   };
-  toggle.addEventListener('click', () => {
-    online = !online;
-    toggle.textContent = online ? 'Use offline map / Volver a offline' : 'Enable online map / Activar mapa online';
-    render();
-  });
-  select.addEventListener('change', render);
   render();
 }
 

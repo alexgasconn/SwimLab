@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activityAnalysis, lengthTrend, lengthCorrelation, correlationMatrix, metricRating, strokeSummary, openWaterSplits } from './analytics.mjs';
 
-test('open-water splits compare real 250 m elapsed pace and degradation against the first 500 m', () => {
+test('open-water splits compare 250 m moving pace and degradation against the first 500 m', () => {
   const activity = { type: 'open_water', distance: 1100 };
   const records = [];
   let timestamp = 1000;
@@ -26,7 +26,7 @@ test('open-water splits compare real 250 m elapsed pace and degradation against 
   assert.deepEqual(result.recoveries, [1000]);
 });
 
-test('open-water boundary interpolation stays inside recorded coverage and includes stops', () => {
+test('open-water boundary interpolation stays inside recorded coverage and excludes stops', () => {
   const records = [
     { distance: 0, timestamp: 0 }, { distance: 100, timestamp: 100 },
     { distance: 200, timestamp: 200 }, { distance: 300, timestamp: 300 },
@@ -34,8 +34,8 @@ test('open-water boundary interpolation stays inside recorded coverage and inclu
     { distance: 500, timestamp: 560 }, { distance: 620, timestamp: 680 },
   ];
   const result = openWaterSplits({ type: 'open_water', distance: 620 }, records);
-  assert.deepEqual(result.splits.map(split => split.duration), [250, 310]);
-  assert.equal(result.baseline, 112);
+  assert.deepEqual(result.splits.map(split => split.duration), [250, 250]);
+  assert.equal(result.baseline, 100);
   assert.equal(result.splits.at(-1).distance, 500);
   const partial = openWaterSplits({ type: 'open_water', distance: 620 }, records.slice(1));
   assert.deepEqual(partial.splits.map(split => split.distance), [500]);
@@ -43,7 +43,7 @@ test('open-water boundary interpolation stays inside recorded coverage and inclu
   assert.equal(partial.splits[0].degradation, null);
 });
 
-test('open-water split coverage breaks at missing values, long gaps, jumps, resets and reversed timestamps', () => {
+test('open-water split coverage rejects invalid samples without imposing arbitrary distance or time cutoffs', () => {
   const activity = { type: 'open_water', distance: 1000 };
   const valid = Array.from({ length: 21 }, (_, i) => ({ distance: i * 50, timestamp: i * 60 }));
   for (const bad of [
@@ -58,7 +58,8 @@ test('open-water split coverage breaks at missing values, long gaps, jumps, rese
     if (bad.timestamp === 1000) assert.deepEqual(result.splits, []);
     else assert.ok(result.splits.some(split => split.distance === 1000));
   }
-  assert.deepEqual(openWaterSplits(activity, [{ distance: 0, timestamp: 0 }, { distance: 500, timestamp: 100 }]).splits, []);
+  assert.deepEqual(openWaterSplits(activity, [{ distance: 0, timestamp: 0 }, { distance: 500, timestamp: 600 }])
+    .splits.map(split => [split.distance, split.pace]), [[250, 120], [500, 120]]);
   assert.deepEqual(openWaterSplits({ type: 'pool' }, valid).splits, []);
   const limited = openWaterSplits({ type: 'open_water', distance: 550 }, valid);
   assert.deepEqual(limited.splits.map(split => split.distance), [250, 500]);
@@ -67,6 +68,7 @@ test('open-water split coverage breaks at missing values, long gaps, jumps, rese
 test('adjacent splits in disconnected recordings do not create a baseline, block or consecutive change', () => {
   const records = [
     ...Array.from({ length: 6 }, (_, i) => ({ distance: i * 50, timestamp: i * 60 })),
+    { distance: null, timestamp: 600 },
     ...Array.from({ length: 6 }, (_, i) => ({ distance: 250 + i * 50, timestamp: 900 + i * 60 })),
   ];
   const result = openWaterSplits({ type: 'open_water', distance: 500 }, records);
@@ -78,6 +80,18 @@ test('adjacent splits in disconnected recordings do not create a baseline, block
   const reversed = Array.from({ length: 11 }, (_, i) => ({ distance: i * 50, timestamp: i * 60 }));
   reversed[5].timestamp = 239;
   assert.deepEqual(openWaterSplits({ type: 'open_water', distance: 500 }, reversed).splits, []);
+});
+
+test('long stationary intervals leave a complete continuous moving-time split series', () => {
+  const result = openWaterSplits({ type: 'open_water', distance: 1100 }, [
+    { distance: 0, timestamp: 0 }, { distance: 250, timestamp: 300 },
+    { distance: 250, timestamp: 1500 }, { distance: 500, timestamp: 1800 },
+    { distance: 1000, timestamp: 2400 }, { distance: 1100, timestamp: 2520 },
+  ]);
+  assert.deepEqual(result.splits.map(split => [split.distance, split.duration, split.pace]),
+    [[250, 300, 120], [500, 300, 120], [750, 300, 120], [1000, 300, 120]]);
+  assert.equal(result.baseline, 120);
+  assert.equal(result.consistency, 0);
 });
 
 test('conditional metric ratings reverse direction and skip missing or constant values', () => {
@@ -791,14 +805,14 @@ test('long-session check measures recent recorded distance without requiring FIT
   const result = oceanmanReadiness(rows, oceanmanDate);
   const check = result.checks.find(c => c.id === 'long-session');
   assert.equal(check.value, 3);
-  assert.equal(check.progress, 60);
+  assert.ok(Math.abs(check.progress - 60 * (1 - 11 / 90)) < 1e-8);
   assert.equal(check.available, true);
   assert.equal(check.complete, false);
   assert.equal(result.checks.find(c => c.id === 'open-water').available, false);
   rows.push(activity({ id: 'ow', date: '2026-11-03T08:00:00', type: 'open_water',
     distance: 5000, movingTime: 7000, elapsedTime: 10000 }));
   const qualified = oceanmanReadiness(rows, oceanmanDate);
-  assert.equal(qualified.checks.find(c => c.id === 'long-session').complete, true);
+  assert.equal(qualified.checks.find(c => c.id === 'long-session').complete, false);
   assert.equal(qualified.checks.find(c => c.id === 'open-water').complete, false);
 });
 
@@ -808,7 +822,7 @@ test('Garmin readiness keeps missing FIT evidence pending without redistributing
   assert.ok(empty.checks.every(check => check.status === 'pending'));
   const evidence = [0, 1, 2].map(index => freestyleEvidence(`same-${index}`));
   const readiness = oceanmanReadiness(evidence.map(e => e.activity), oceanmanDate, evidence.flatMap(e => e.lengths));
-  assert.equal(readiness.checks.find(check => check.id === 'long-session').progress, 40);
+  assert.ok(Math.abs(readiness.checks.find(check => check.id === 'long-session').progress - 40 * (1 - 12 / 90)) < 1e-8);
   assert.equal(readiness.evidenceWeight, 75);
   assert.ok(readiness.score <= readiness.evidenceWeight);
 });
@@ -849,8 +863,8 @@ test('Oceanman checks expire evidence outside the selected time window', () => {
   const strict = oceanmanReadiness(rows, oceanmanDate, [], 56);
   const broad = oceanmanReadiness(rows, oceanmanDate, [], 365);
   assert.equal(strict.checks.find(check => check.id === 'open-water').available, false);
-  assert.equal(strict.checks.find(check => check.id === 'open-water').value, 0);
-  assert.equal(broad.checks.find(check => check.id === 'open-water').complete, true);
+  assert.equal(strict.checks.find(check => check.id === 'open-water').value, null);
+  assert.equal(broad.checks.find(check => check.id === 'open-water').available, true);
   assert.equal(strict.windowDays, 56);
   assert.equal(strict.weekCount, 8);
 });
@@ -863,7 +877,7 @@ test('Oceanman accepts 70% moving time inclusively and scales continuity from 50
     const continuity = result.checks.find(check => check.id === 'continuity');
     assert.ok(Math.abs(continuity.progress - progress) < 1e-8, `ratio=${ratio}`);
     assert.equal(continuity.complete, qualifies, `ratio=${ratio}`);
-    assert.equal(result.checks.find(check => check.id === 'open-water').value, qualifies ? 10 : 0);
+    assert.equal(result.checks.find(check => check.id === 'open-water').value, qualifies ? 10 : null);
     assert.equal(result.checks.find(check => check.id === 'long-session').value, qualifies ? 10 : 0);
   }
 });
@@ -910,7 +924,7 @@ test('FIT session technique scores the worse of pace fade and DPS loss and compa
   assert.equal(dpsCheck.complete, false);
 });
 
-test('session technique accepts intervals and intervening styles but rejects invalid length data', () => {
+test('session technique splits intervals and intervening styles and rejects invalid length data', () => {
   for (const invalid of ['rest', 'stroke', 'pool-length', 'duration', 'overlap']) {
     const evidence = [0, 1, 2].map(index => freestyleEvidence(`${invalid}-${index}`, { distance: 1000 }));
     for (const e of evidence) {
@@ -932,8 +946,8 @@ test('session technique accepts intervals and intervening styles but rejects inv
   assert.equal(oceanmanReadiness(rows, oceanmanDate).checks.find(c => c.id === 'open-water').value, 5);
 });
 
-test('session technique requires three sessions with 400 metres and sixteen valid freestyle lengths', () => {
-  for (const [distance, poolLength, eligible] of [[375, 25, false], [400, 25, true], [400, 50, false], [800, 50, true]]) {
+test('session technique requires three sessions with continuous 400 metre freestyle series', () => {
+  for (const [distance, poolLength, eligible] of [[375, 25, false], [400, 25, true], [400, 50, true], [800, 50, true]]) {
     const evidence = [0, 1, 2].map(index => freestyleEvidence(`short-${index}`, { distance, poolLength }));
     const result = oceanmanReadiness(evidence.map(e => e.activity), oceanmanDate, evidence.flatMap(e => e.lengths));
     assert.equal(result.checks.find(c => c.id === 'technique').available, eligible, `${distance} m / ${poolLength} m pool`);
@@ -950,6 +964,59 @@ test('session technique requires three sessions with 400 metres and sixteen vali
   assert.deepEqual(result.technique.sessions.map(s => s.activityId), ['latest-5', 'latest-4', 'latest-3', 'latest-2', 'latest-1']);
 });
 
+test('Oceanman open-water score uses the latest three eligible sessions and decays daily', () => {
+  const rows = [
+    activity({ id: 'outside', date: '2026-09-01T08:00:00', type: 'open_water', distance: 14000, movingTime: 14000, elapsedTime: 14000 }),
+    ...[4, 6, 8, 10].map((km, index) => activity({ id: String(index),
+      date: `2026-11-${String(10 + index).padStart(2, '0')}T08:00:00`,
+      type: 'open_water', distance: km * 1000, movingTime: km * 1000, elapsedTime: km * 1000 })),
+  ];
+  const check = (day, input = rows) => oceanmanReadiness(input, new Date(`2026-11-${day}T23:59:59`), [], 56)
+    .checks.find(item => item.id === 'open-water');
+  assert.equal(check('13').value, 8);
+  assert.equal(check('13').progress, 80);
+  assert.ok(Math.abs(check('14').progress - 80 * 55 / 56) < 1e-8);
+  assert.match(check('13').base, /10 km/);
+  assert.equal(check('13', rows.slice(0, 1)).available, false);
+});
+
+test('Oceanman rolling volume respects the selected horizon and ignores old and future data', () => {
+  const rows = [
+    activity({ id: 'today', date: '2026-11-13T08:00:00', distance: 5000 }),
+    activity({ id: 'week-edge', date: '2026-11-07T08:00:00', distance: 3000 }),
+    activity({ id: 'past-week', date: '2026-11-06T08:00:00', distance: 2000 }),
+    activity({ id: 'month-edge', date: '2026-10-17T08:00:00', distance: 1000 }),
+    activity({ id: 'outside', date: '2026-10-16T08:00:00', distance: 100000 }),
+    activity({ id: 'future', date: '2026-11-14T08:00:00', distance: 100000 }),
+  ];
+  const result = oceanmanReadiness(rows, oceanmanDate, [], 28);
+  assert.equal(result.checks.find(c => c.id === 'weekly-volume').value, 8);
+  const month = result.checks.find(c => c.id === 'monthly-volume');
+  assert.equal(month.value, 11);
+  assert.ok(Math.abs(month.progress - 11 / 70 * 100) < 1e-8);
+  assert.equal(oceanmanReadiness([rows[4]], oceanmanDate, [], 28).score, null);
+});
+
+test('freestyle technique never combines short or invalid series into a qualifying 400 m set', () => {
+  const evidence = [0, 1, 2].map(index => freestyleEvidence(`split-${index}`, { distance: 400 }));
+  for (const entry of evidence) {
+    const rest = { activityId: entry.activity.id, sequence: 8, active: false, start: entry.lengths[8].start, duration: 30 };
+    for (const length of entry.lengths.slice(8)) { length.sequence++; length.start += 30; }
+    entry.lengths.splice(8, 0, rest);
+  }
+  const result = oceanmanReadiness(evidence.map(e => e.activity), oceanmanDate, evidence.flatMap(e => e.lengths));
+  assert.equal(result.technique.samples, 0);
+  assert.equal(result.checks.find(c => c.id === 'technique').available, false);
+  const valid = [0, 1, 2].map(index => freestyleEvidence(`set-${index}`, { distance: 800 }));
+  for (const entry of valid) {
+    entry.lengths[16].stroke = 'breaststroke';
+  }
+  const split = oceanmanReadiness(valid.map(e => e.activity), oceanmanDate, valid.flatMap(e => e.lengths));
+  assert.equal(split.technique.samples, 3);
+  assert.equal(split.technique.sessions[0].series.length, 1);
+  assert.equal(split.technique.sessions[0].series[0].distance, 400);
+});
+
 test('Garmin readiness history recalculates past FIT evidence without using later swims', () => {
   const evidence = [0, 1, 2].map(index => freestyleEvidence(`history-${index}`, { date: `2026-11-0${index + 1}T08:00:00` }));
   const rows = evidence.map(e => e.activity);
@@ -957,7 +1024,7 @@ test('Garmin readiness history recalculates past FIT evidence without using late
   const history = oceanmanReadinessHistory(rows, oceanmanDate, lengths);
   assert.equal(history.at(-1).date, '2026-11-13');
   assert.ok(history.every((point, index) => !index || history[index - 1].date < point.date));
-  assert.equal(history[0].evidenceWeight, 35);
+  assert.equal(history[0].evidenceWeight, 65);
   assert.equal(history[2].evidenceWeight, 75);
   for (const point of history) {
     const asOf = new Date(`${point.date}T23:59:59`);

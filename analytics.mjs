@@ -40,8 +40,8 @@ const median = values => {
 
 export function openWaterSplits(activity, records = []) {
   const runs = [];
-  let run = [], previous = null, highWater = -Infinity, latestTime = -Infinity;
-  const flush = () => { if (run.length) runs.push(run); run = []; };
+  let run = [], previous = null, highWater = -Infinity, latestTime = -Infinity, movingTime = 0;
+  const flush = () => { if (run.length) runs.push(run); run = []; movingTime = 0; };
   for (const record of records) {
     if (!Number.isFinite(record.timestamp) || nonnegative(record.distance) == null) {
       flush(); previous = null; continue;
@@ -54,9 +54,8 @@ export function openWaterSplits(activity, records = []) {
       flush(); previous = null; continue;
     }
     highWater = record.distance;
-    if (previous && (record.distance - previous.distance > 250 ||
-      record.timestamp - previous.timestamp > 120)) flush();
-    run.push(record);
+    if (previous && record.distance > previous.distance) movingTime += record.timestamp - previous.timestamp;
+    run.push({ distance: record.distance, timestamp: movingTime });
     previous = record;
   }
   flush();
@@ -746,22 +745,36 @@ function freestyleSessionTechnique(activities, lengths) {
     byId.get(length.activityId).push(length);
   }
   return activities.filter(a => a.type === 'pool' && positive(a.poolLength)).flatMap(activity => {
-    const valid = [];
-    let previousEnd = -Infinity, previousSequence = -Infinity;
+    const series = [];
+    let current = [], previousEnd = null, previousSequence = null;
+    const finish = () => {
+      if (current.reduce((sum, length) => sum + length.distance, 0) >= 400 && current.length >= 4) {
+        const quarterSize = Math.floor(current.length / 4);
+        const first = freestyleQuarterMetrics(current.slice(0, quarterSize));
+        const last = freestyleQuarterMetrics(current.slice(-quarterSize));
+        series.push({ distance: current.reduce((sum, length) => sum + length.distance, 0),
+          lengths: current.length, first, last,
+          paceFade: (last.pace / first.pace - 1) * 100, dpsLoss: (1 - last.dps / first.dps) * 100 });
+      }
+      current = [];
+      previousEnd = null;
+      previousSequence = null;
+    };
     for (const length of [...(byId.get(activity.id) ?? [])].sort((a, b) => a.sequence - b.sequence)) {
-      if (!validFreestyleLength(length, activity) || !positive(length.strokes)
-        || length.sequence <= previousSequence || length.start < previousEnd - 1e-6) continue;
-      valid.push(length);
+      if (!validFreestyleLength(length, activity) || !positive(length.strokes)) { finish(); continue; }
+      if (previousSequence != null && (length.sequence !== previousSequence + 1
+        || length.start < previousEnd - 0.5 || length.start - previousEnd > 15)) finish();
+      current.push(length);
       previousSequence = length.sequence;
       previousEnd = length.start + length.duration;
     }
-    const distance = valid.reduce((sum, length) => sum + length.distance, 0);
-    if (distance < 400 || valid.length < 16) return [];
-    const quarterSize = Math.floor(valid.length / 4);
-    const first = freestyleQuarterMetrics(valid.slice(0, quarterSize));
-    const last = freestyleQuarterMetrics(valid.slice(-quarterSize));
-    return [{ activityId: activity.id, poolLength: activity.poolLength, distance, lengths: valid.length, first, last,
-      paceFade: (last.pace / first.pace - 1) * 100, dpsLoss: (1 - last.dps / first.dps) * 100 }];
+    finish();
+    if (!series.length) return [];
+    const metrics = side => Object.fromEntries(['pace', 'dps', 'spl', 'lpm', 'swolf']
+      .map(metric => [metric, median(series.map(item => item[side][metric]))]));
+    return [{ activityId: activity.id, poolLength: activity.poolLength, series,
+      first: metrics('first'), last: metrics('last'),
+      paceFade: median(series.map(item => item.paceFade)), dpsLoss: median(series.map(item => item.dpsLoss)) }];
   });
 }
 
@@ -779,25 +792,27 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
   const openWater = recent.filter(a => a.type === 'open_water' && a.distance >= 2000 && validTiming(a));
   const longSessions = recent.filter(a => a.distance >= 1500 && validTiming(a));
   const qualifiedLongSessions = longSessions.filter(a => meetsMovingMinimum(a.movingTime / a.elapsedTime));
-  const maxSessionKm = qualifiedLongSessions.reduce((maximum, a) => Math.max(maximum, a.distance / 1000), 0);
+  const calendarDay = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  const ageDays = activity => calendarDay(asOf) - calendarDay(localDate(activity.date));
+  const freshness = activity => Math.max(0, 1 - ageDays(activity) / windowDays);
+  const longestSession = [...qualifiedLongSessions].sort((a, b) =>
+    Math.min(1, b.distance / 5000) * freshness(b) - Math.min(1, a.distance / 5000) * freshness(a)
+    || localDate(b.date) - localDate(a.date))[0];
+  const maxSessionKm = longestSession ? longestSession.distance / 1000 : 0;
   const continuousOpenWater = openWater.filter(a => meetsMovingMinimum(a.movingTime / a.elapsedTime));
+  const recentOpenWater = [...continuousOpenWater].sort((a, b) => localDate(b.date) - localDate(a.date)).slice(0, 3);
 
-  const currentMonday = monday(asOf);
   const weekCount = Math.max(4, Math.floor(windowDays / 7));
   const recentWeeks = Array.from({ length: weekCount }, (_, index) => {
-    const start = new Date(currentMonday);
-    start.setDate(start.getDate() - (weekCount - index) * 7);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 7);
-    return rows.filter(a => {
-      const date = localDate(a.date);
-      return date >= start && date < end;
-    });
+    const from = (weekCount - index - 1) * 7;
+    return recent.filter(a => ageDays(a) >= from && ageDays(a) < from + 7);
   });
-  const weeklyAverage = recentWeeks.reduce((sum, week) =>
-    sum + week.reduce((total, a) => total + a.distance / 1000, 0), 0) / weekCount;
-  const eightWeekDistance = recentWeeks.flat().reduce((sum, a) => sum + a.distance, 0);
-  const eightWeekOpenWater = recentWeeks.flat().filter(a => a.type === 'open_water')
+  const weeklyKm = recent.filter(a => ageDays(a) < 7).reduce((sum, a) => sum + a.distance / 1000, 0);
+  const monthlyDays = Math.min(30, windowDays);
+  const monthlyKm = recent.filter(a => ageDays(a) < monthlyDays).reduce((sum, a) => sum + a.distance / 1000, 0);
+  const monthlyTarget = 75 * monthlyDays / 30;
+  const eightWeekDistance = recent.reduce((sum, a) => sum + a.distance, 0);
+  const eightWeekOpenWater = recent.filter(a => a.type === 'open_water')
     .reduce((sum, a) => sum + a.distance, 0);
   const openWaterShare = divide(eightWeekOpenWater * 100, eightWeekDistance);
   const consistentWeeks = recentWeeks.filter(week => week.length >= 3).length;
@@ -813,8 +828,9 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
   // Inclusive percentage thresholds allow numerical roundoff, not additional deterioration.
   const paceStable = techniqueAvailable && paceFade <= 5 + 1e-9;
   const dpsStable = techniqueAvailable && dpsLoss <= 5 + 1e-9;
-  const maxOpenWaterKm = continuousOpenWater.reduce((maximum, a) => Math.max(maximum, a.distance / 1000), 0);
-  const hasHistory = rows.length > 0;
+  const meanOpenWaterKm = recentOpenWater.length
+    ? recentOpenWater.reduce((sum, a) => sum + a.distance / 1000, 0) / recentOpenWater.length : 0;
+  const hasHistory = recent.length > 0;
   const number = (value, digits = 1) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
   const techniqueSummary = [...new Set(techniqueSessions.map(session => session.poolLength))].map(poolLength => {
     const samePool = techniqueSessions.filter(session => session.poolLength === poolLength);
@@ -828,29 +844,40 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
     {
       id: 'long-session', title: 'Tirada larga reciente', weight: 10,
       value: hasHistory ? maxSessionKm : null, display: hasHistory ? `${number(maxSessionKm, 2)} km` : '--',
-      progress: hasHistory ? boundedPercent(maxSessionKm / 5 * 100) : null,
-      complete: maxSessionKm >= 5, available: longSessions.length > 0,
-      base: `${qualifiedLongSessions.length} de ${longSessions.length} sesiones ≥1,5 km con ≥70% en movimiento en los últimos ${windowDays} días. Piscina y OW; todos los estilos.`,
-      description: 'Mayor distancia registrada en una sesión reciente con ≥70% en movimiento/total. Objetivo: 5 km. Admite series y descansos; no prueba nado continuo ni predice el tiempo de 14 km. La resistencia OW sigue teniendo su propio objetivo de 10 km.',
+      progress: longSessions.length ? boundedPercent(maxSessionKm / 5 * 100) * (longestSession ? freshness(longestSession) : 0) : null,
+      complete: !!longestSession && maxSessionKm >= 5 && ageDays(longestSession) === 0, available: longSessions.length > 0,
+      base: `${qualifiedLongSessions.length} de ${longSessions.length} sesiones ≥1,5 km con ≥70% en movimiento en los últimos ${windowDays} días. ${longestSession ? `Mejor puntuación: hace ${ageDays(longestSession)} días.` : 'Sin sesión válida.'} Piscina y OW; todos los estilos.`,
+      description: 'Se selecciona la sesión con mayor puntuación: distancia comparada con 5 km y multiplicada por la vigencia, que baja linealmente desde 100% el día de la sesión hasta cero al terminar la ventana. Admite series y descansos; no prueba nado continuo.',
       milestones: [2, 3, 5].map(km => ({ label: `${km} km en una sesión con ≥70% en movimiento`, done: maxSessionKm >= km })),
     },
     {
       id: 'open-water', title: 'Resistencia reciente en aguas abiertas', weight: 25,
-      value: hasHistory ? maxOpenWaterKm : null, display: hasHistory ? `${number(maxOpenWaterKm, 2)} km` : '--',
-      progress: hasHistory ? boundedPercent(maxOpenWaterKm / 10 * 100) : null,
-      complete: maxOpenWaterKm >= 10, available: openWater.length > 0,
-      base: `${continuousOpenWater.length} sesiones OW ≥2 km con ≥70% en movimiento en los últimos ${windowDays} días; ${openWater.length} con tiempos válidos.`,
-      description: 'Mayor distancia OW reciente con al menos 70% en movimiento/total. Admite hasta un 30% de tiempo no móvil registrado; no demuestra nado sin parar. Las sesiones por debajo del mínimo o sin tiempos válidos no acreditan esta distancia.',
-      milestones: [5, 8, 10].map(km => ({ label: `${km} km con ≥70% en movimiento`, done: maxOpenWaterKm >= km })),
+      value: recentOpenWater.length ? meanOpenWaterKm : null, display: recentOpenWater.length ? `${number(meanOpenWaterKm, 2)} km de media` : '--',
+      progress: recentOpenWater.length ? boundedPercent(meanOpenWaterKm / 10 * 100) * freshness(recentOpenWater[0]) : null,
+      complete: recentOpenWater.length > 0 && meanOpenWaterKm >= 10 && ageDays(recentOpenWater[0]) === 0,
+      available: recentOpenWater.length > 0,
+      base: recentOpenWater.length ? `${recentOpenWater.length} últimas sesiones válidas de ${continuousOpenWater.length}; última hace ${ageDays(recentOpenWater[0])} días (${number(recentOpenWater[0].distance / 1000, 2)} km). Vigencia ${number(freshness(recentOpenWater[0]) * 100)}%.`
+        : `Sin sesiones OW ≥2 km y ≥70% en movimiento en ${windowDays} días; ${openWater.length} con tiempos válidos.`,
+      description: 'Media de hasta las tres últimas sesiones OW válidas, comparada con 10 km y multiplicada por la vigencia de la última: 100% el mismo día y descenso lineal hasta cero al finalizar la ventana. El 70% mínimo permite descansos; no demuestra nado sin parar.',
+      milestones: [5, 8, 10].map(km => ({ label: `Media de ${km} km`, done: meanOpenWaterKm >= km })),
     },
     {
-      id: 'weekly-volume', title: 'Volumen semanal sostenido', weight: 20,
-      value: hasHistory ? weeklyAverage : null, display: hasHistory ? `${number(weeklyAverage)} km/sem` : '--',
-      progress: hasHistory ? boundedPercent(weeklyAverage / 20 * 100) : null,
-      complete: weeklyAverage >= 20, available: hasHistory,
-      base: `Media de las ${weekCount} últimas semanas completas, de lunes a domingo. Las semanas sin datos registrados cuentan como cero.`,
-      description: 'Objetivo final: 20 km/semana sostenidos, no el cumplimiento del objetivo de esta fase del plan. Todos los estilos contribuyen al volumen. Un pico aislado no sustituye ocho semanas de base; el historial incompleto puede infravalorar la carga.',
-      milestones: [10, 15, 20].map(km => ({ label: `${km} km/semana`, done: weeklyAverage >= km })),
+      id: 'weekly-volume', title: 'Volumen semanal móvil', weight: 10,
+      value: hasHistory ? weeklyKm : null, display: hasHistory ? `${number(weeklyKm)} km / 7 días` : '--',
+      progress: hasHistory ? boundedPercent(weeklyKm / 20 * 100) : null,
+      complete: weeklyKm >= 20, available: hasHistory,
+      base: 'Distancia registrada en los últimos 7 días naturales, incluido hoy.',
+      description: 'Objetivo de referencia: 20 km en 7 días. Un pico aislado no demuestra carga sostenida; evita aumentos bruscos.',
+      milestones: [10, 15, 20].map(km => ({ label: `${km} km en 7 días`, done: weeklyKm >= km })),
+    },
+    {
+      id: 'monthly-volume', title: 'Volumen mensual móvil', weight: 10,
+      value: hasHistory ? monthlyKm : null, display: hasHistory ? `${number(monthlyKm)} km / ${monthlyDays} días` : '--',
+      progress: hasHistory ? boundedPercent(monthlyKm / monthlyTarget * 100) : null,
+      complete: monthlyKm >= monthlyTarget, available: hasHistory,
+      base: `Distancia registrada en los últimos ${monthlyDays} días naturales, incluido hoy. Objetivo proporcional: ${number(monthlyTarget)} km.`,
+      description: 'Referencia de 75 km en 30 días. Si la ventana seleccionada es menor, se usa esa ventana y se ajusta el objetivo proporcionalmente. No implica que debas aumentar la carga de golpe.',
+      milestones: [0.5, 0.75, 1].map(fraction => ({ label: `${number(monthlyTarget * fraction)} km en ${monthlyDays} días`, done: monthlyKm >= monthlyTarget * fraction })),
     },
     {
       id: 'continuity', title: 'Continuidad de sesión', weight: 5,
@@ -868,8 +895,8 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       value: hasHistory ? consistentWeeks : null, display: hasHistory ? `${consistentWeeks} / ${weekCount} semanas` : '--',
       progress: hasHistory ? boundedPercent(consistentWeeks / consistentTarget * 100) : null,
       complete: consistentWeeks >= consistentTarget, available: hasHistory,
-      base: `${consistentWeeks} de las ${weekCount} últimas semanas completas con ≥3 sesiones registradas.`,
-      description: `Objetivo: ${consistentTarget} de ${weekCount} semanas (75%) con tres o más sesiones. La semana actual no se cuenta; los días sin registros no se inventan.`,
+      base: `${consistentWeeks} de los ${weekCount} bloques móviles de 7 días con ≥3 sesiones registradas.`,
+      description: `Objetivo: ${consistentTarget} de ${weekCount} bloques (75%) con tres o más sesiones. El bloque más reciente incluye hoy.`,
       milestones: [Math.ceil(weekCount / 2), consistentTarget].map(weeks => ({
         label: `${weeks} de ${weekCount} semanas`, done: consistentWeeks >= weeks,
       })),
@@ -880,8 +907,8 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       progress: openWaterShare == null ? null : boundedPercent(openWaterShare / 35 * 100),
       complete: openWaterShare != null && openWaterShare >= 35,
       available: openWaterShare != null,
-      base: `${number(eightWeekOpenWater / 1000)} km OW de ${number(eightWeekDistance / 1000)} km totales en las ${weekCount} últimas semanas completas. La ausencia de OW puntúa 0%; aquí no se interpreta como dato faltante.`,
-      description: `Mide qué parte del volumen de ${weekCount} semanas se realiza en el entorno de carrera. Es independiente de la mayor tirada OW y del volumen total: una persona puede acumular muchos km en piscina y seguir teniendo baja especificidad. Objetivo ≥35% del volumen en aguas abiertas.`,
+      base: `${number(eightWeekOpenWater / 1000)} km OW de ${number(eightWeekDistance / 1000)} km totales en los últimos ${windowDays} días. La ausencia de OW puntúa 0% si hay volumen.`,
+      description: `Mide qué parte del volumen de los últimos ${windowDays} días se realiza en el entorno de carrera. Objetivo ≥35% del volumen en aguas abiertas.`,
       milestones: [15, 25, 35].map(share => ({
         label: `${share}% del volumen reciente en OW`, done: openWaterShare != null && openWaterShare >= share,
       })),
@@ -892,9 +919,9 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
       display: techniqueAvailable ? `Ritmo ${number(paceFade)}% · DPS ${number(-dpsLoss || 0)}%` : '--',
       progress: techniqueProgress, complete: paceStable && dpsStable,
       available: techniqueAvailable,
-      base: techniqueAvailable ? `${techniqueSessions.length} sesiones con ≥400 m y ≥16 largos válidos de crol: primer vs último cuarto. Mediana de cambios por sesión. Evidencia por longitud de piscina: ${techniqueSummary}.` :
-        `${techniqueSessions.length} sesiones elegibles en ${windowDays} días; requiere ≥3 con ≥400 m y ≥16 largos de crol del tamaño de piscina, tiempos válidos y strokes positivos. Sin datos no se estima a partir de promedios de sesión.`,
-      description: 'Últimas cinco sesiones elegibles; compara largos de crol del mismo tamaño, aunque haya series, pausas y otros estilos entre ellos. Objetivo: ralentización ≤5% y pérdida de DPS ≤5%. Puntúa el peor deterioro (100% hasta 5%, 0% a 15%); SPL, LPM y SWOLF son apoyo sin duplicar puntos. Intensidad, calentamiento, virajes y descansos influyen: describe estabilidad de sesión, no fatiga en nado continuo.',
+      base: techniqueAvailable ? `${techniqueSessions.length} sesiones y ${techniqueSessions.reduce((sum, session) => sum + session.series.length, 0)} series de crol ≥400 m: primer vs último cuarto de cada serie. Mediana por sesión y después entre sesiones. Evidencia por longitud de piscina: ${techniqueSummary}.` :
+        `${techniqueSessions.length} sesiones elegibles en ${windowDays} días; requiere ≥3 sesiones con alguna serie continua de crol ≥400 m y largos FIT válidos con brazadas positivas.`,
+      description: 'Últimas cinco sesiones elegibles. Cada descanso, cambio de estilo, largo inválido o hueco superior a 15 s separa series; compara primer y último cuarto dentro de cada serie de crol ≥400 m. Objetivo: ralentización ≤5% y pérdida de DPS ≤5%. Puntúa el peor deterioro (100% hasta 5%, 0% a 15%); SPL, LPM y SWOLF son apoyo. Intensidad y virajes influyen.',
       milestones: [{ label: 'Ralentización ≤5%', done: paceStable },
         { label: 'Pérdida de DPS ≤5%', done: dpsStable }],
     },
