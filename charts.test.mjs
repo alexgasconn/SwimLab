@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart, racePlanChart, routeMap } from './charts.js';
+import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart, racePlanChart, routeMap, compareTimelineChart } from './charts.js';
 import { correlationMatrix, dateKey } from './analytics.mjs';
 
 class Node {
@@ -13,6 +13,38 @@ class Node {
   replaceChildren(...children) { this.children = children; }
   get childElementCount() { return this.children.length; }
 }
+
+test('effort timeline overlays individual pace bars and elapsed lines on independent scales', () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: name => new Node(name), createElementNS: (_, name) => new Node(name) };
+  try {
+    const container = new Node('div');
+    const a = [
+      { from: 0, to: 25, start: 0, end: 25, duration: 25, pace: 100, gap: 0 },
+      { from: 25, to: 50, start: 30, end: 60, duration: 30, pace: 120, gap: 5 },
+      { from: 50, to: 75, start: 59.5, end: 95, duration: 35.5, pace: 142, gap: -0.5 },
+    ];
+    const b = [{ from: 0, to: 50, start: 0, end: 50, duration: 50, pace: 100, gap: 0 }];
+    compareTimelineChart(container, { a, b }, { a: 'A', b: 'B' });
+    const marks = container.children[0].children;
+    const bars = marks.filter(node => node.attributes.class?.startsWith('effort-timeline-bar'));
+    const lines = marks.filter(node => node.attributes.class?.startsWith('effort-timeline-line'));
+    assert.equal(bars.length, 4);
+    assert.equal(lines.length, 2);
+    assert.ok(marks.indexOf(lines[0]) > marks.indexOf(bars.at(-1)));
+    assert.match(bars[1].attributes['aria-label'], /pausa o hueco previo 5 s/);
+    assert.match(bars[2].attributes['aria-label'], /solape FIT 0.5 s/);
+    assert.equal(bars[1].attributes.tabindex, '0');
+    const coordinates = [...lines[0].attributes.d.matchAll(/[ML]([\d.]+),([\d.]+)/g)].map(match => [Number(match[1]), Number(match[2])]);
+    assert.equal(coordinates[2][0], coordinates[3][0]);
+    assert.ok(coordinates[3][1] < coordinates[2][1]);
+    assert.equal(coordinates[4][1], coordinates[5][1]);
+    assert.ok(marks.some(node => node.textContent === 'Tiempo acumulado'));
+    assert.ok(marks.some(node => node.textContent === 'Ritmo /100 m'));
+    compareTimelineChart(container, { a, b: [] }, { a: 'A', b: 'B' });
+    assert.equal(container.children[0].children.filter(node => node.attributes.class?.startsWith('effort-timeline-line')).length, 1);
+  } finally { globalThis.document = previous; }
+});
 
 test('online route tiles send only the application origin as referrer', () => {
   const previous = { document: globalThis.document, L: globalThis.L, ResizeObserver: globalThis.ResizeObserver, MutationObserver: globalThis.MutationObserver };

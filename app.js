@@ -1,5 +1,5 @@
 import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanAdvice, correlationMatrix } from './analytics.mjs';
-import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart, racePlanChart, compareLineChart, radarChart } from './charts.js';
+import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart, racePlanChart, compareLineChart, compareTimelineChart, radarChart } from './charts.js';
 import { renderActivity } from './activity.js';
 import { swimmerContext } from './ai-export.mjs';
 import { openWaterSplits } from './analytics.mjs';
@@ -674,8 +674,19 @@ function recordStory(entry, entries, category, openWater) {
     }
     const note = document.createElement('p');
     note.className = 'hint';
-    note.textContent = `${split.text} Variación entre largos: ${format(split.variation, 1)}%.`;
+    note.textContent = `${split.text} Variación entre largos: ${format(split.variation, 1)}%. Ritmos activos, sin descansos.`
+      + (split.interpolated ? ' La mitad cae dentro de un largo: se reparte proporcionalmente.' : '');
     block.append(note);
+    for (const [key, label, unit, digits] of [
+      ['spm', 'SPM', 'brazadas/min', 1], ['tempo', 'Tempo', 's/brazada', 2], ['dps', 'DPS', 'm/brazada', 2],
+    ]) {
+      const first = split.firstStats[key], second = split.secondStats[key];
+      if (first == null || second == null) continue;
+      const metric = document.createElement('p');
+      metric.className = 'hint';
+      metric.textContent = `${label}: ${format(first, digits)} → ${format(second, digits)} ${unit} (1.ª → 2.ª mitad).`;
+      block.append(metric);
+    }
     story.append(block);
   }
   if (insight.context.length) {
@@ -1266,7 +1277,7 @@ function renderRecords(records) {
   const patternPanel = $('record-patterns');
   const leaderInsights = distances.map(distance => ({ distance, list: records[categoryKey(distance)] })).filter(item => item.list.length)
     .map(item => ({ distance: item.distance, insight: explainRecord(item.list[0], item.list, { lengths: dataset.lengths, activities: visible, openWater }) }));
-  const patterns = recordPatterns(leaderInsights.map(item => item.insight));
+  const patterns = recordPatterns(leaderInsights.map(item => ({ ...item.insight, distanceLabel: `${item.distance} m` })));
   const jumps = leaderInsights.filter(item => item.insight.previous && item.insight.wasRecord)
     .map(item => ({ ...item, gain: (item.insight.previous.value - item.insight.value) / item.insight.previous.value * 100 }))
     .sort((a, b) => b.gain - a.gain);
@@ -1274,13 +1285,18 @@ function renderRecords(records) {
   patternPanel.hidden = !patterns.length && !jumps.length;
   if (!patternPanel.hidden) {
     const title = document.createElement('summary');
-    title.textContent = 'Qué explica tus récords';
+    title.textContent = 'Patrones técnicos de tus récords';
     const lines = [...patterns.map(item => item.text)];
+    if (!patterns.some(item => item.key !== 'pacing')) lines.push('No hay datos técnicos comparables con una marca anterior disponible.');
+    if (!openWater && !patterns.some(item => item.key === 'pacing')) lines.push('No hay suficientes largos válidos para comparar las mitades.');
     if (jumps.length) {
       const jump = jumps[0];
-      lines.unshift(`Mayor salto: ${openWater ? jump.distance : `${jump.distance} m`} (${format(jump.gain)}% más rápido que el récord anterior, ${jump.insight.date?.slice(0, 10)}).`);
+      lines.unshift(`Mayor salto: ${jump.distance} m (${format(jump.gain)}% menos tiempo que el récord anterior, ${jump.insight.date?.slice(0, 10)}).`);
     }
-    patternPanel.append(title, storyList(lines, 'story-context'));
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'DPS, SPM, tempo y SPL comparan cada récord con el anterior disponible según los filtros; cambios inferiores al 1% cuentan como similares. El reparto usa los récords actuales. Las distancias pueden compartir sesión. Tempo y SPM describen la misma frecuencia en unidades inversas.';
+    patternPanel.append(title, note, storyList(lines, 'story-context'));
   }
   if (!leaders.length && !$('record-show-empty').checked) {
     const empty = document.createElement('p');
@@ -1428,6 +1444,9 @@ function compareCategories(records) {
     .sort((a, b) => compareOrder.indexOf(a.stroke) - compareOrder.indexOf(b.stroke) || a.distance - b.distance);
 }
 const compareCategoryLabel = category => `${format(category.distance, 0)} m · ${compareStrokeNames[category.stroke]}`;
+const compareEnvironment = (entry, openWater) => openWater ? 'Aguas abiertas'
+  : Number.isFinite(entry.metrics?.poolLength) && entry.metrics.poolLength > 0
+    ? `Piscina ${format(entry.metrics.poolLength, 1)} m` : 'Piscina de longitud desconocida';
 function compareSelection(side) {
   const selection = compareState[side];
   const entry = selection && recordResults?.[selection.category]?.[selection.index];
@@ -1461,7 +1480,7 @@ function fillCompareSlot(side, categories) {
     const option = document.createElement('option');
     option.value = String(index);
     const openWater = selection.category.endsWith('open water');
-    option.textContent = `${['🥇', '🥈', '🥉'][index] ?? `#${index + 1}`} ${entry.date?.slice(0, 10) ?? 'sin fecha'} · ${time(entry.value)} · ${paceLabel(entry.pace)}/100 m${openWater ? ` · ${format(entry.distance, 0)} m` : ''}`;
+    option.textContent = `${['🥇', '🥈', '🥉'][index] ?? `#${index + 1}`} ${entry.date?.slice(0, 10) ?? 'sin fecha'} · ${time(entry.value)} · ${paceLabel(entry.pace)}/100 m${openWater ? ` · ${format(entry.distance, 0)} m` : ''} · ${compareEnvironment(entry, openWater)}`;
     entrySelect.append(option);
   });
   entrySelect.value = String(selection.index);
@@ -1494,6 +1513,7 @@ function compareHeader(side, selection, result) {
   link.className = 'activity-link';
   link.textContent = entry.date?.slice(0, 10) ?? 'Sin fecha';
   card.append(lagoNode('span', selection.label), lagoNode('strong', time(entry.value)), lagoNode('small', `${paceLabel(entry.pace)} /100 m${selection.openWater ? ` · ${format(entry.distance, 0)} m reales` : ''}`),
+    lagoNode('small', compareEnvironment(entry, selection.openWater)),
     link, lagoNode('em', `${result.wins[side]} métricas ganadas`));
   return card;
 }
@@ -1519,13 +1539,34 @@ function renderCompare() {
   score.append(lagoNode('p', result.verdict, 'compare-verdict'), bar,
     lagoNode('small', `A ${result.wins.a} · empates ${result.wins.tie} · B ${result.wins.b}${result.sameDistance ? '' : ' · distancias distintas: solo se puntúan métricas relativas y el esfuerzo más corto parte con ventaja'}`));
   const charts = lagoNode('div', null, 'compare-charts');
-  const chartPanel = (title, note) => {
-    const panel = lagoNode('article', null, 'panel');
+  const chartPanel = (title, note, className = '') => {
+    const panel = lagoNode('article', null, `panel ${className}`);
     const holder = lagoNode('div', null, 'chart');
     panel.append(lagoNode('h3', title), lagoNode('p', note, 'chart-note'), holder);
     charts.append(panel);
     return holder;
   };
+  const availableTimelines = ['a', 'b'].filter(side => result.timelines[side].length);
+  if (availableTimelines.length) {
+    const overlaps = availableTimelines.some(side => result.timelines[side].some(row => row.gap < 0));
+    const missing = [['a', left], ['b', right]].filter(([side]) => !result.timelines[side].length)
+      .map(([side, selection]) => `${side.toUpperCase()}: ${selection.openWater ? 'aguas abiertas no tiene largos de piscina' : 'sin largos FIT completos con tiempos válidos'}.`);
+    const note = 'Líneas: tiempo acumulado, incluidos descansos y huecos (escala izquierda). Barras: ritmo de cada largo activo (escala derecha).'
+      + (availableTimelines.length === 2 ? ' Cada barra representa un largo completo y se desplaza para distinguir ambos esfuerzos.' : '')
+      + (availableTimelines.length === 2 && !result.samePool ? ' Los largos de distinta longitud pueden solaparse.' : '')
+      + (overlaps ? ' Los pequeños solapes FIT se dibujan sin retroceder; los tiempos al final de cada largo son los registrados.' : '')
+      + (missing.length ? ` ${missing.join(' ')}` : '');
+    const timeline = chartPanel('Tiempo acumulado y ritmo por largo', note, 'compare-timeline-panel');
+    timeline.classList.add('compare-timeline-chart');
+    compareTimelineChart(timeline, result.timelines, { a: left.label, b: right.label });
+    const timelineLegend = lagoNode('div', null, 'weekly-legend');
+    for (const [side, selection] of [['a', left], ['b', right]]) {
+      if (availableTimelines.includes(side)) timelineLegend.append(lagoNode('span', selection.label, `compare-key slot-${side}`));
+    }
+    timeline.parentElement.append(timelineLegend);
+  } else {
+    charts.append(lagoNode('p', 'Tiempo acumulado por largo no disponible: se necesitan largos FIT completos con tiempos válidos.', 'hint'));
+  }
   const radar = chartPanel('Perfil del esfuerzo', '100 es el mejor de los dos en cada eje; más área, mejor perfil.');
   radarChart(radar, result.radar, left.label, right.label);
   const legend = lagoNode('div', null, 'weekly-legend');

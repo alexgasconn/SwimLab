@@ -96,9 +96,14 @@ with an unknown distance remain available for data-quality review.
 - **Récords → Comparar esfuerzos** compares any two efforts of 200 m or more (for example your 500 m
   record with the 800 m one, or your two best 1000 m). It scores every comparable metric
   (pace, splits, fade, DPS, strokes per 100 m, swim index, rest, consistency…) with green for the
-  winner and red for the loser, adds a radar profile and length-by-length pace/DPS/strokes charts,
-  and only ranks absolute values (time, strokes, lengths) when both distances match. Pool-length
-  dependent metrics (SPL, SWOLF, TPL) are ranked only between the same pool length.
+  winner and red for the loser, adds a radar profile and length-by-length pace/DPS/strokes charts.
+  A combined chart plots elapsed time against distance (including recorded rests and gaps)
+  over per-length active pace bars on a separate scale; bar tooltips also show each length's
+  duration. Small FIT overlaps do not make the line go backwards, but each length-end time
+  is retained. The chart requires complete timed FIT lengths for each displayed effort;
+  open-water efforts have no invented lengths. Each effort shows its pool length when known.
+  Absolute values (time, strokes, lengths) are ranked only when both distances match.
+  Pool-length dependent metrics (SPL, SWOLF, TPL) are ranked only between the same pool length.
 - **Objetivo → Diagnóstico** reviews weekly and monthly load, acute:chronic ratio, weekly ramp,
   rest days, training streak, an overload-risk estimate (volume based, not medical), DPS, SPM,
   tempo regularity, SWOLF, in-set fatigue, moving ratio, stroke mix, open-water share and
@@ -173,7 +178,13 @@ with an unknown distance remain available for data-quality review.
   (nautical mile)/3000/5000 m, ranked by moving time. Actual distance and
   moving pace are shown; shorter activities within a range can rank faster.
   Each podium entry has a **Ver análisis** disclosure, including exact effort
-  metrics. Pool statistics
+  metrics. Technical patterns compare each current record with its previous
+  available record, reporting median changes and metric-specific coverage for
+  DPS, SPM, tempo and SPL (the latter only for matching pool lengths). SPM and
+  tempo express the same frequency inversely; records from different distances
+  can share a session. Pool effort halves use active lengths without rests; if
+  halfway falls inside a length, time and strokes are split proportionally.
+  Pool statistics
   identify the exact winning active-length range and use only that effort's
   lengths, never session technique averages. Effort elapsed time/pace include
   intervening rests and gaps; active time/pace and stroke metrics exclude them.

@@ -46,6 +46,33 @@ export function effortSeries(entry, lengths) {
     });
 }
 
+export function effortTimeline(entry, lengths) {
+  const m = entry.metrics ?? {};
+  if (m.startSequence == null || m.endSequence == null) return [];
+  const rows = lengths.filter(length => length.activityId === entry.id && length.active
+    && length.sequence >= m.startSequence && length.sequence <= m.endSequence)
+    .sort((a, b) => a.sequence - b.sequence);
+  if (!rows.length || rows[0].sequence !== m.startSequence || rows.at(-1).sequence !== m.endSequence
+    || (m.lengths != null && rows.length !== m.lengths)
+    || rows.some(row => !Number.isFinite(row.start) || !Number.isFinite(row.distance) || !(row.distance > 0)
+      || !Number.isFinite(row.duration) || !(row.duration > 0))) return [];
+  const totalDistance = rows.reduce((sum, row) => sum + row.distance, 0);
+  if (m.distance != null && (!Number.isFinite(m.distance) || Math.abs(totalDistance - m.distance) > 0.01)) return [];
+  const origin = rows[0].start;
+  let distance = 0, previousEnd = origin;
+  const points = [];
+  for (const row of rows) {
+    const end = row.start + row.duration;
+    if (row.start < previousEnd - 1 || end < previousEnd) return [];
+    points.push({ from: distance, to: distance + row.distance, duration: row.duration,
+      pace: row.duration * 100 / row.distance, start: row.start - origin, end: end - origin,
+      gap: row.start - previousEnd });
+    distance += row.distance;
+    previousEnd = end;
+  }
+  return points;
+}
+
 function profile(entry, lengths) {
   const m = entry.metrics ?? {};
   const split = pacing(entry, lengths);
@@ -116,5 +143,6 @@ export function compareEfforts(left, right, lengths = []) {
   return {
     a, b, rows, wins, radar, verdict, sameDistance, samePool,
     series: { a: effortSeries(left.entry, lengths), b: effortSeries(right.entry, lengths) },
+    timelines: { a: effortTimeline(left.entry, lengths), b: effortTimeline(right.entry, lengths) },
   };
 }

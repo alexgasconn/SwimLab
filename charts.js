@@ -1,4 +1,5 @@
 import { dateKey, histogram, localDate, swolfTrend } from './analytics.mjs';
+import { clock } from './record-insight.mjs';
 
 const ns = 'http://www.w3.org/2000/svg';
 const colors = { pool: '#54dbcb', open_water: '#9eafff', weekly: '#327e91', rolling: '#f5bc72' };
@@ -308,6 +309,51 @@ export function distribution(container, values, isPace, options = {}) {
     });
     tooltip(bar, `${format(bin.from)} - ${format(bin.to)}: ${bin.count} sessions`);
     svg.append(bar);
+  }
+}
+
+export function compareTimelineChart(container, timelines, labels) {
+  const sides = ['a', 'b'].filter(side => timelines[side].length);
+  const rows = sides.flatMap(side => timelines[side]);
+  const svg = chart(container, 'Tiempo acumulado frente a distancia y ritmo activo de cada largo. Escala izquierda: tiempo; derecha: ritmo.', !rows.length);
+  if (!svg) return;
+  const width = Math.max(780, Math.max(...sides.map(side => timelines[side].length)) * 14 + 130);
+  const height = 320, left = 64, right = 68, top = 36, bottom = 54;
+  const plotWidth = width - left - right, plotHeight = height - top - bottom;
+  const distanceMax = Math.max(...rows.map(row => row.to));
+  const timeMax = Math.max(...rows.map(row => row.end)) * 1.05;
+  const paceMax = Math.max(...rows.map(row => row.pace)) * 1.1;
+  const x = value => left + value / distanceMax * plotWidth;
+  const yTime = value => top + plotHeight * (1 - value / timeMax);
+  const yPace = value => top + plotHeight * (1 - value / paceMax);
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.style.minWidth = `${width}px`;
+  for (let i = 0; i <= 4; i++) {
+    const fraction = i / 4, y = top + plotHeight * (1 - fraction);
+    svg.append(element('line', { x1: left, x2: width - right, y1: y, y2: y, class: 'grid-line' }));
+    svg.append(element('text', { x: left - 8, y: y + 4, 'text-anchor': 'end', class: 'axis-text' }, clock(timeMax * fraction)));
+    svg.append(element('text', { x: width - right + 8, y: y + 4, 'text-anchor': 'start', class: 'axis-text' }, paceLabel(paceMax * fraction)));
+    svg.append(element('text', { x: x(distanceMax * fraction), y: height - bottom + 22, 'text-anchor': 'middle', class: 'axis-text' }, number(distanceMax * fraction)));
+  }
+  svg.append(element('text', { x: left, y: 17, class: 'axis-label' }, 'Tiempo acumulado'));
+  svg.append(element('text', { x: width - right, y: 17, 'text-anchor': 'end', class: 'axis-label' }, 'Ritmo /100 m'));
+  svg.append(element('text', { x: width / 2, y: height - 8, 'text-anchor': 'middle', class: 'axis-label' }, 'Distancia (m)'));
+  for (const side of sides) {
+    for (const [index, row] of timelines[side].entries()) {
+      const start = x(row.from), end = x(row.to), width = (end - start) / (sides.length === 2 ? 2 : 1);
+      const bar = element('rect', { x: start + (sides.length === 2 && side === 'b' ? width : 0), y: yPace(row.pace),
+        width: Math.max(0, width - 0.5), height: yPace(0) - yPace(row.pace), class: `effort-timeline-bar side-${side}` });
+      tooltip(bar, `${labels[side]} · largo ${index + 1} · ${number(row.from)}–${number(row.to)} m · ${number(row.duration)} s · ${paceLabel(row.pace)} /100 m · acumulado ${clock(row.end)}${row.gap > 0 ? ` · pausa o hueco previo ${number(row.gap)} s` : row.gap < 0 ? ` · solape FIT ${number(-row.gap)} s` : ''}`);
+      svg.append(bar);
+    }
+  }
+  for (const side of sides) {
+    let path = `M${x(0)},${yTime(0)}`, previousEnd = 0;
+    for (const row of timelines[side]) {
+      path += ` L${x(row.from)},${yTime(Math.max(previousEnd, row.start))} L${x(row.to)},${yTime(row.end)}`;
+      previousEnd = row.end;
+    }
+    svg.append(element('path', { d: path, fill: 'none', class: `effort-timeline-line side-${side}` }));
   }
 }
 

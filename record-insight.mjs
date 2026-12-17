@@ -1,8 +1,8 @@
-import { localDate } from './analytics.mjs';
+import { localDate, strokeTempo } from './analytics.mjs';
 
 const finite = value => Number.isFinite(value) ? value : null;
 const es = (value, digits = 1) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
-const signed = (value, digits = 1) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${es(Math.abs(value), digits)}`;
+const signed = (value, digits = 1) => `${Math.abs(value) < 0.5 * 10 ** -digits ? '' : value > 0 ? '+' : '−'}${es(Math.abs(value), digits)}`;
 const dayLabel = date => localDate(date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 const dayCount = (from, to) => Math.round((localDate(to) - localDate(from)) / 86400000);
 const median = values => {
@@ -27,7 +27,7 @@ export function clock(seconds) {
 function measures(entry, openWater) {
   const m = entry.metrics ?? {};
   return {
-    dps: finite(m.dps), spm: finite(m.spm), spl: finite(m.spl), swolf: finite(m.swolf),
+    dps: finite(m.dps), spm: finite(m.spm), tempo: finite(m.tempo), spl: finite(m.spl), swolf: finite(m.swolf),
     activePace: finite(m.activePace), movingRatio: finite(m.movingRatio),
     heartRate: finite(m.heartRate), distance: finite(m.distance),
     active: finite(m.activeTime),
@@ -38,13 +38,15 @@ function measures(entry, openWater) {
 
 // direction: 1 = higher is better, -1 = lower is better, 0 = informative only.
 const poolSpecs = [
-  ['dps', 'Distancia por brazada', 'm', 2, 1], ['spm', 'Cadencia', 'brazadas/min', 1, 0],
+  ['dps', 'Distancia por brazada (DPS)', 'm/brazada', 2, 1], ['spm', 'Cadencia (SPM)', 'brazadas/min', 1, 0],
+  ['tempo', 'Tempo', 's/brazada', 2, 0],
   ['spl', 'Brazadas por largo', '', 1, -1], ['activePace', 'Ritmo en movimiento', 's/100 m', 1, -1],
   ['rest', 'Descanso dentro del esfuerzo', 's', 0, -1], ['swolf', 'SWOLF', '', 0, -1],
 ];
 const openWaterSpecs = [
-  ['activePace', 'Ritmo en movimiento', 's/100 m', 1, -1], ['dps', 'Distancia por brazada', 'm', 2, 1],
-  ['spm', 'Cadencia', 'brazadas/min', 1, 0], ['movingRatio', 'Proporción en movimiento', '%', 0, 1],
+  ['activePace', 'Ritmo en movimiento', 's/100 m', 1, -1], ['dps', 'Distancia por brazada (DPS)', 'm/brazada', 2, 1],
+  ['spm', 'Cadencia (SPM)', 'brazadas/min', 1, 0], ['tempo', 'Tempo', 's/brazada', 2, 0],
+  ['movingRatio', 'Proporción en movimiento', '%', 0, 1],
   ['heartRate', 'Frecuencia cardiaca', 'bpm', 0, 0], ['distance', 'Distancia real', 'm', 0, 0],
 ];
 
@@ -77,21 +79,41 @@ export function pacing(entry, lengths) {
     && length.sequence >= startSequence && length.sequence <= endSequence
     && length.distance > 0 && length.duration > 0)
     .sort((a, b) => a.sequence - b.sequence);
-  if (rows.length < 4) return null;
-  const half = Math.floor(rows.length / 2);
-  const paceOf = list => list.reduce((sum, row) => sum + row.duration, 0) * 100 / list.reduce((sum, row) => sum + row.distance, 0);
-  const first = paceOf(rows.slice(0, half)), second = paceOf(rows.slice(rows.length - half));
+  const distance = rows.reduce((sum, row) => sum + row.distance, 0);
+  if (rows.length < 4 || (entry.metrics?.lengths != null && rows.length !== entry.metrics.lengths)
+    || (entry.metrics?.distance != null && Math.abs(distance - entry.metrics.distance) > 0.01)) return null;
+  const halves = [{ distance: 0, duration: 0, strokes: 0 }, { distance: 0, duration: 0, strokes: 0 }];
+  const hasStrokes = rows.every(row => Number.isFinite(row.strokes) && row.strokes >= 0);
+  let covered = 0, interpolated = false;
+  for (const row of rows) {
+    const firstDistance = Math.max(0, Math.min(row.distance, distance / 2 - covered));
+    if (firstDistance > 0 && firstDistance < row.distance) interpolated = true;
+    for (const [index, portion] of [firstDistance, row.distance - firstDistance].entries()) {
+      const fraction = portion / row.distance;
+      halves[index].distance += portion;
+      halves[index].duration += row.duration * fraction;
+      if (hasStrokes) halves[index].strokes += row.strokes * fraction;
+    }
+    covered += row.distance;
+  }
+  const halfStats = half => {
+    const spm = hasStrokes && half.strokes > 0 ? half.strokes * 60 / half.duration : null;
+    return { pace: half.duration * 100 / half.distance, spm, tempo: strokeTempo(spm),
+      dps: hasStrokes && half.strokes > 0 ? half.distance / half.strokes : null };
+  };
+  const firstStats = halfStats(halves[0]), secondStats = halfStats(halves[1]);
+  const first = firstStats.pace, second = secondStats.pace;
   const paces = rows.map(row => row.duration * 100 / row.distance);
   const mean = paces.reduce((sum, value) => sum + value, 0) / paces.length;
   const deviation = Math.sqrt(paces.reduce((sum, value) => sum + (value - mean) ** 2, 0) / paces.length);
   const difference = (second / first - 1) * 100;
   return {
-    first, second, difference, variation: deviation / mean * 100,
+    first, second, firstStats, secondStats, interpolated, difference, variation: deviation / mean * 100,
     fastest: Math.min(...paces), slowest: Math.max(...paces),
     shape: difference <= -1.5 ? 'negative' : difference >= 1.5 ? 'positive' : 'even',
     text: difference <= -1.5 ? `Segunda mitad ${es(Math.abs(difference))}% más rápida: reparto negativo, de menos a más.`
-      : difference >= 1.5 ? `Segunda mitad ${es(difference)}% más lenta: salida fuerte y desgaste final.`
-        : 'Reparto uniforme: ambas mitades al mismo ritmo.',
+      : difference >= 1.5 ? `Segunda mitad ${es(difference)}% más lenta.`
+        : 'Ritmos similares entre ambas mitades (diferencia inferior al 1,5%).',
   };
 }
 
@@ -117,9 +139,14 @@ export function explainRecord(entry, entries, { lengths = [], activities = [], o
   const specs = openWater ? openWaterSpecs : poolSpecs;
   const now = measures(entry, openWater);
   const wasRecord = !previous || entry.value < previous.value;
-  const drivers = previous ? compare(now, measures(previous, openWater), specs, previous.value) : [];
+  const before = previous ? measures(previous, openWater) : null;
+  const samePool = !openWater && entry.metrics?.poolLength > 0 && entry.metrics.poolLength === previous?.metrics?.poolLength;
+  const comparableSpecs = specs.filter(([key]) => !['spl', 'swolf'].includes(key) || samePool);
+  const drivers = previous ? compare(now, before, comparableSpecs, previous.value) : [];
   const others = entries.filter(other => other !== entry);
-  const typicalMeasures = Object.fromEntries(Object.keys(now).map(key => [key, median(others.map(other => measures(other, openWater)[key]))]));
+  const typicalMeasures = Object.fromEntries(Object.keys(now).map(key => [key, median(others
+    .filter(other => !['spl', 'swolf'].includes(key) || (entry.metrics?.poolLength > 0 && entry.metrics.poolLength === other.metrics?.poolLength))
+    .map(other => measures(other, openWater)[key]))]));
   const typical = others.length >= 2 ? compare(now, typicalMeasures, specs, median(others.map(other => other.value))).slice(0, 3) : [];
   const split = openWater ? null : pacing(entry, lengths);
 
@@ -131,22 +158,17 @@ export function explainRecord(entry, entries, { lengths = [], activities = [], o
     const gain = previous.value - entry.value;
     if (openWater) {
       const paceGain = previous.pace - entry.pace;
-      headline = `Mejoró el ritmo ${es(paceGain)} s/100 m respecto al récord del ${dayLabel(previous.date)} (${clock(previous.pace)} → ${clock(entry.pace)} /100 m).`;
+      const paceChange = paceGain > 0 ? `bajó ${es(paceGain)} s/100 m` : paceGain < 0
+        ? `subió ${es(-paceGain)} s/100 m` : 'se mantuvo';
+      headline = `Récord por tiempo en movimiento. El ritmo ${paceChange} respecto al récord del ${dayLabel(previous.date)} (${clock(previous.pace)} → ${clock(entry.pace)} /100 m); las distancias pueden diferir.`;
       const lead = drivers.find(driver => driver.key !== 'activePace' && driver.key !== 'distance');
       if (lead) headline += ` Lo más distinto: ${lead.text.toLowerCase()}.`;
     } else {
       headline = `Rebajó ${span(gain)} (${es(gain / previous.value * 100)}%) el récord del ${dayLabel(previous.date)}.`;
-      const before = measures(previous, false);
       const activeGain = before.active != null && now.active != null ? before.active - now.active : null;
       const restGain = before.rest != null && now.rest != null ? before.rest - now.rest : null;
-      const logSpeed = before.dps && now.dps && before.spm && now.spm
-        ? Math.log(now.dps / before.dps) + Math.log(now.spm / before.spm) : null;
-      const dpsShare = logSpeed && Math.abs(logSpeed) > 1e-4 ? Math.log(now.dps / before.dps) / logSpeed : null;
       if (activeGain != null && activeGain >= 1) {
-        const why = dpsShare == null ? '' : dpsShare >= 0.65 ? `, sobre todo con más recorrido por brazada (DPS ${signed((now.dps / before.dps - 1) * 100)}%)`
-          : dpsShare <= 0.35 ? `, sobre todo con más cadencia (${signed(now.spm - before.spm)} brazadas/min)`
-            : ', combinando más DPS y más cadencia';
-        parts.push(`nadó ${es(activeGain, 0)} s más rápido en movimiento${why}`);
+        parts.push(`nadó ${es(activeGain, 0)} s más rápido en movimiento`);
       } else if (activeGain != null && activeGain <= -1) {
         parts.push(`nadó ${es(-activeGain, 0)} s más lento en movimiento`);
       }
@@ -185,7 +207,8 @@ export function explainRecord(entry, entries, { lengths = [], activities = [], o
   return {
     id: entry.id, date: entry.date, value: entry.value, pace: entry.pace, wasRecord, isBest: entry === best,
     previous: previous ? { id: previous.id, date: previous.date, value: previous.value, pace: previous.pace } : null,
-    drivers: drivers.slice(0, 4), typical, pacing: split, headline, context: context.filter(Boolean),
+    drivers, typical, pacing: split, headline, context: context.filter(Boolean),
+    comparison: previous ? { now, before, samePool } : null,
   };
 }
 
@@ -204,15 +227,32 @@ export function recordProgression(entries, options = {}) {
 
 export function recordPatterns(insights) {
   const comparable = insights.filter(item => item?.previous && item.wasRecord);
-  if (!comparable.length) return [];
-  const count = (key, better) => comparable.filter(item => item.drivers.some(driver => driver.key === key && driver.better === better)).length;
-  const cadence = key => comparable.filter(item => item.drivers.some(driver => driver.key === key && driver.change > 0)).length;
-  const total = comparable.length;
-  const lines = [
-    [count('dps', true), `más recorrido por brazada (DPS)`],
-    [cadence('spm'), 'más cadencia'],
-    [count('rest', true), 'menos descanso dentro del esfuerzo'],
-    [count('activePace', true), 'mejor ritmo en movimiento'],
-  ].filter(([hits]) => hits > 0).sort((a, b) => b[0] - a[0]);
-  return lines.slice(0, 3).map(([hits, text]) => ({ hits, total, text: `${hits} de ${total} récords actuales llegaron con ${text} respecto al anterior.` }));
+  const lines = [];
+  for (const [key, label, unit, digits] of [
+    ['dps', 'DPS', 'm/brazada', 2], ['spm', 'Frecuencia de brazada (SPM)', 'brazadas/min', 1],
+    ['tempo', 'Tempo', 's/brazada', 2], ['spl', 'SPL', 'brazadas/largo', 1],
+  ]) {
+    const pairs = comparable.filter(item => item.comparison && (key !== 'spl' || item.comparison.samePool)
+      && item.comparison.before[key] > 0 && item.comparison.now[key] > 0);
+    if (!pairs.length) continue;
+    const changes = pairs.map(({ comparison }) => comparison.now[key] - comparison.before[key]);
+    const up = pairs.filter(({ comparison }) => comparison.now[key] / comparison.before[key] >= 1.01).length;
+    const down = pairs.filter(({ comparison }) => comparison.now[key] / comparison.before[key] <= 0.99).length;
+    const stable = pairs.length - up - down;
+    const example = pairs.filter(item => item.distanceLabel).sort((a, b) =>
+      Math.abs(b.comparison.now[key] / b.comparison.before[key] - 1) - Math.abs(a.comparison.now[key] / a.comparison.before[key] - 1))[0];
+    const exampleText = example && Math.abs(example.comparison.now[key] / example.comparison.before[key] - 1) >= 0.01
+      ? ` Mayor cambio: ${example.distanceLabel}, ${es(example.comparison.before[key], digits)} → ${es(example.comparison.now[key], digits)}.` : '';
+    lines.push({ key, total: pairs.length,
+      text: `${label}: mediana ${signed(median(changes), digits)} ${unit}; sube en ${up}, baja en ${down} y apenas cambia en ${stable} de ${pairs.length} ${pairs.length === 1 ? 'comparación' : 'comparaciones'}${key === 'spl' ? ' en piscinas de igual longitud' : ''}.${exampleText}` });
+  }
+  const splits = insights.filter(item => item?.pacing).map(item => item.pacing);
+  if (splits.length) {
+    const faster = splits.filter(split => split.shape === 'negative').length;
+    const slower = splits.filter(split => split.shape === 'positive').length;
+    const even = splits.length - faster - slower;
+    lines.push({ key: 'pacing', total: splits.length,
+      text: `Reparto: la segunda mitad fue más rápida en ${faster}, más lenta en ${slower} y similar en ${even} de ${splits.length} marcas; diferencia mediana ${signed(median(splits.map(split => split.difference)))}% de ritmo (2.ª frente a 1.ª, sin descansos).` });
+  }
+  return lines;
 }

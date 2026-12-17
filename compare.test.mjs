@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareEfforts, effortSeries } from './compare.mjs';
+import { compareEfforts, effortSeries, effortTimeline } from './compare.mjs';
 
 const lengthsFor = (id, count, paceOf) => Array.from({ length: count }, (_, index) => ({
   activityId: id, sequence: index + 1, active: true, distance: 25, duration: paceOf(index) * 0.25, strokes: 20,
@@ -44,4 +44,24 @@ test('pool-bound metrics are not ranked between different pool lengths', () => {
   assert.equal(result.rows.find(item => item.key === 'swolf').winner, null);
   assert.equal(result.rows.find(item => item.key === 'swolf').note, 'Piscinas distintas');
   assert.deepEqual(effortSeries({ id: 'x', metrics: {} }, []), []);
+});
+
+test('timeline uses recorded length ends, includes gaps and preserves small FIT overlaps', () => {
+  const entry = effort('a', 75, 95, { lengths: 3, endSequence: 4 });
+  const lengths = [
+    { activityId: 'a', sequence: 1, active: true, distance: 25, duration: 25, start: 100 },
+    { activityId: 'a', sequence: 2, active: false, duration: 5, start: 125 },
+    { activityId: 'a', sequence: 3, active: true, distance: 25, duration: 30, start: 130 },
+    { activityId: 'a', sequence: 4, active: true, distance: 25, duration: 35.5, start: 159.5 },
+  ];
+  const timeline = effortTimeline(entry, lengths);
+  assert.deepEqual(timeline.map(row => [row.from, row.to, row.start, row.end, row.gap]), [
+    [0, 25, 0, 25, 0], [25, 50, 30, 60, 5], [50, 75, 59.5, 95, -0.5],
+  ]);
+  assert.deepEqual(timeline.map(row => row.pace), [100, 120, 142]);
+  assert.equal(timeline.at(-1).end, entry.value);
+  assert.equal(effortTimeline(entry, lengths.filter(row => row.sequence !== 3)).length, 0);
+  assert.equal(effortTimeline(entry, lengths.map(row => row.sequence === 3 ? { ...row, start: null } : row)).length, 0);
+  assert.equal(effortTimeline(entry, lengths.map(row => row.sequence === 4 ? { ...row, start: 158 } : row)).length, 0);
+  assert.deepEqual(effortTimeline({ id: 'open', metrics: {} }, lengths), []);
 });
