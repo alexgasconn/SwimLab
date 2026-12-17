@@ -217,11 +217,14 @@ Click an activity's date in the logbook, a podium date, or a point in
 the pace/SWOLF charts or a route on the map to open its dedicated `#activity=<id>` page. Links can be
 copied and reloaded; Back returns to the previous dashboard tab and its filters.
 The detail page shows the selected activity even if it is excluded from analytics.
+Its top-five personal bests use the current dashboard filters and rankings, not
+the historical rankings at the time of the swim. An activity outside those
+filters cannot be ranked in this view.
 
 Four internal tabs keep the analysis readable:
 - Overview: an executive readout for continuity, FIT coverage, longest block and
   pace versus comparable sessions, followed by totals, stroke distance shares and
-  a timestamped length/rest ribbon.
+  a timestamped length/rest ribbon and the ordered distances of detected sets.
 - Sets & lengths: a chronological, expandable list of detected sets and recorded rests.
   Active lengths stay in the same set until a recorded rest, even across stroke changes
   or timing anomalies; unrecorded gaps within a set are shown when expanded. Sets show DPS, SPM, tempo and mean SWOLF
@@ -229,12 +232,14 @@ Four internal tabs keep the analysis readable:
   heart rate when expanded. Stroke-derived set metrics require recorded counts for
   every length; missing values are not estimated. The tab also has pace/stroke charts and
   a detailed table including duration, timer, DPS, SPM, tempo, LPM, SWOLF and aligned HR.
+  Charts can be filtered to a set, and the exact-length table can be grouped by
+  set while retaining recorded rests.
 - Technique & trends: per-stroke/pool-length charts, first/last-quarter medians
   (minimum eight measured lengths), and descriptive Pearson correlations
   (minimum five varying pairs). Every technique chart explains direction and
   includes a five-length rolling mean; a full length-metric correlation matrix
   highlights the strongest relationships. Shared metric formulas are not evidence
-  of causation.
+  of causation. The same set selector also filters these charts and statistics.
 - HR & GPS: actual FIT HR samples, recording gaps, sample statistics, optional
   device temperature and open-water route, recorded speed/pace and distance.
 

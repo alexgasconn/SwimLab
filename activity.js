@@ -74,7 +74,7 @@ function table(container, headings, values) {
   container.append(wrap);
 }
 
-export function renderActivity(container, activity, dataset, recordData, { demo = false, onBack } = {}) {
+export function renderActivity(container, activity, dataset, recordData, { demo = false, onBack, personalBestResults = null, inRecordScope = false } = {}) {
   const details = activityAnalysis(activity, dataset.lengths, recordData.records);
   container.replaceChildren();
   const back = node('button', 'secondary', '← Back to dashboard');
@@ -107,6 +107,7 @@ export function renderActivity(container, activity, dataset, recordData, { demo 
         : 'Temporal records have not been imported yet. Sync Garmin + FIT to complete older cached activities. No HR curve is inferred from the session average.'));
   }
   for (const warning of details.warnings) container.append(node('p', 'detail-warning', warning));
+  renderActivityRecords(container, activity, personalBestResults, inRecordScope);
   renderExecutiveReadout(container, activity, details, dataset.activities);
   const nav = node('div', 'tabs detail-tabs');
   nav.setAttribute('role', 'tablist');
@@ -151,6 +152,48 @@ export function renderActivity(container, activity, dataset, recordData, { demo 
   renderTechnique(sections.technique, details, activity);
   renderSensors(sections.sensors, details, activity, dataset);
   heading.focus({ preventScroll: true });
+}
+
+function renderActivityRecords(container, activity, results, inScope) {
+  const section = node('section', 'panel detail-panel');
+  section.append(node('h2', '', 'Personal bests · top 5'));
+  if (!results || !inScope) {
+    section.append(node('p', 'hint', 'Esta actividad no está incluida en los filtros actuales de Personal bests; no se puede evaluar su posición.'));
+  } else {
+    const matches = Object.entries(results).filter(([category]) => category !== 'attempts').flatMap(([category, entries]) =>
+      entries.slice(0, 5).flatMap((entry, index) => entry.id === activity.id ? [{ category, entry, rank: index + 1 }] : []));
+    section.append(node('p', 'hint', 'Posiciones actuales con los filtros del dashboard, no necesariamente récords históricos al hacer la sesión. Piscina: esfuerzos FIT; aguas abiertas: sesión completa.'));
+    if (!matches.length) section.append(node('p', 'hint', 'Ningún esfuerzo de esta sesión aparece en el top 5 con los datos y filtros actuales.'));
+    else {
+      const list = node('div', 'detail-metric-chips');
+      for (const { category, entry, rank } of matches) {
+        list.append(node('span', 'badge', `#${rank} · ${category} · ${time(entry.value)}`));
+      }
+      section.append(list);
+    }
+  }
+  container.append(section);
+}
+
+function setSelector(blocks, labelText) {
+  const label = node('label', 'detail-style-filter', labelText);
+  const select = node('select');
+  const all = node('option', '', 'Todos los largos');
+  all.value = 'all';
+  select.append(all);
+  for (const block of blocks) {
+    const option = node('option', '', `Serie ${block.number} · ${format(block.distance)} m · ${block.rows.length} largos`);
+    option.value = String(block.number);
+    select.append(option);
+  }
+  label.append(select);
+  return { label, select };
+}
+
+function selectedSetRows(details, selection) {
+  if (selection === 'all') return details.active;
+  const block = details.blocks.find(item => String(item.number) === selection);
+  return block ? block.rows.filter(row => row.pace != null) : [];
 }
 
 function renderExecutiveReadout(container, activity, details, savedActivities) {
@@ -225,6 +268,13 @@ function renderSummary(container, activity, details) {
     container.append(node('p', 'empty', activity.type === 'pool' ? 'No FIT lengths saved. Sync Garmin + FIT to enable length and stroke analysis.' : 'Open water has no pool lengths: stroke, SWOLF and set analysis are not applicable.'));
     return;
   }
+  const sets = node('section', 'panel detail-panel');
+  sets.append(node('h2', '', 'Series de la sesión'), node('p', 'hint',
+    'Distancias en orden; cada descanso registrado separa una serie. Los huecos sin registro no se consideran descansos.'));
+  sets.append(node('p', 'activity-takeaway', details.blocks.length
+    ? `${details.blocks.map(block => block.distance == null ? '?' : format(block.distance)).join(' – ')} m`
+    : 'No hay series de largos activos registradas.'));
+  container.append(sets);
   const overview = node('div', 'chart-grid');
   const ribbon = panel(overview, 'Línea temporal de la sesión', 'Cada bloque es un largo activo o descanso registrado. Los huecos blancos son tiempo sin registro, no descanso asumido. Los colores identifican el estilo.');
   lengthRibbon(ribbon, details.rows, details.origin);
@@ -317,20 +367,57 @@ function renderLengths(container, details) {
     row.append(label, detail);
     list.append(row);
   }
+  const { label: chartLabel, select: chartSelect } = setSelector(details.blocks, 'Gráficas por serie ');
   const grid = node('div', 'chart-grid');
-  const pacePanel = panel(grid, 'Ritmo por largo', 'Menos es más rápido. Puntos = largos exactos; línea dorada = media móvil de 5 largos. Separa estilos por color.');
-  metricChart(pacePanel, details.active, { yKey: 'pace', yLabel: 'Ritmo /100 m', format: paceLabel, rollingWindow: 5 });
-  chartLegend(pacePanel, [['#54dbcb', 'Valor de cada largo'], ['#f5bc72', 'Tendencia de 5 largos']]);
-  const strokesPanel = panel(grid, 'Brazadas por largo', 'Brazadas registradas por el dispositivo; los valores ausentes no se rellenan con medias de sesión.');
-  metricChart(strokesPanel, details.active, { yKey: 'spl', yLabel: 'Brazadas / largo', rollingWindow: 5 });
-  chartLegend(strokesPanel, [['#54dbcb', 'Valor de cada largo'], ['#f5bc72', 'Tendencia de 5 largos']]);
-  container.append(grid);
+  container.append(chartLabel, grid);
+  const renderCharts = () => {
+    grid.replaceChildren();
+    const rows = selectedSetRows(details, chartSelect.value);
+    const pacePanel = panel(grid, 'Ritmo por largo', 'Menos es más rápido. Puntos = largos exactos; línea dorada = media móvil de 5 largos. Separa estilos por color.');
+    metricChart(pacePanel, rows, { yKey: 'pace', yLabel: 'Ritmo /100 m', format: paceLabel, rollingWindow: 5 });
+    chartLegend(pacePanel, [['#54dbcb', 'Valor de cada largo'], ['#f5bc72', 'Tendencia de 5 largos']]);
+    const strokesPanel = panel(grid, 'Brazadas por largo', 'Brazadas registradas por el dispositivo; los valores ausentes no se rellenan con medias de sesión.');
+    metricChart(strokesPanel, rows, { yKey: 'spl', yLabel: 'Brazadas / largo', rollingWindow: 5 });
+    chartLegend(strokesPanel, [['#54dbcb', 'Valor de cada largo'], ['#f5bc72', 'Tendencia de 5 largos']]);
+  };
+  chartSelect.addEventListener('change', renderCharts);
+  renderCharts();
   const data = panel(container, 'Datos exactos por largo', 'Duración y SWOLF usan tiempo FIT del largo. FC es la media de muestras situadas dentro del intervalo, no un resumen Garmin de largo.');
-  table(data, ['#', 'Stroke / state', 'Start +min', 'Distance m', 'Duration s', 'Timer s', 'Pace /100', 'Strokes', 'DPS m', 'SPM', 'Tempo s/stroke', 'LPM', 'SWOLF', 'HR bpm', 'HR n'],
-    details.rows.map(r => [r.index ?? 'Rest', r.active ? strokeName(r.stroke) : 'Recorded rest',
+  const groupLabel = node('label', 'detail-style-filter', 'Vista de datos ');
+  const groupSelect = node('select');
+  for (const [value, text] of [['lengths', 'Todos los largos'], ['sets', 'Agrupar por series']]) {
+    const option = node('option', '', text);
+    option.value = value;
+    groupSelect.append(option);
+  }
+  groupLabel.append(groupSelect);
+  const dataOutput = node('div');
+  data.append(groupLabel, dataOutput);
+  const headings = ['#', 'Stroke / state', 'Start +min', 'Distance m', 'Duration s', 'Timer s', 'Pace /100', 'Strokes', 'DPS m', 'SPM', 'Tempo s/stroke', 'LPM', 'SWOLF', 'HR bpm', 'HR n'];
+  const renderTable = (target, rows) => table(target, headings,
+    rows.map(r => [r.index ?? 'Rest', r.active ? strokeName(r.stroke) : 'Recorded rest',
       format(Number.isFinite(r.start) && details.origin != null ? (r.start - details.origin) / 60 : null),
       r.active ? format(r.distance) : '0', format(r.duration), format(r.timerTime), paceLabel(r.pace),
       r.active ? format(r.strokes) : '--', format(r.dps), format(r.spm), formatTempo(r.tempo), format(r.lpm), format(r.swolf), format(r.heartRate), r.hrSamples]));
+  const renderData = () => {
+    dataOutput.replaceChildren();
+    if (groupSelect.value !== 'sets') { renderTable(dataOutput, details.rows); return; }
+    const firstRows = new Map(details.blocks.map(block => [block.rows[0], block]));
+    for (const row of details.rows) {
+      const block = firstRows.get(row);
+      if (block) {
+        const group = node('details', 'detected-block');
+        group.append(node('summary', 'interval-summary', `Serie ${block.number} · ${format(block.distance)} m · ${block.rows.length} largos`));
+        renderTable(group, block.rows);
+        dataOutput.append(group);
+      } else if (!row.active) {
+        dataOutput.append(node('p', 'hint', `Descanso registrado · ${time(row.duration)}`));
+        renderTable(dataOutput, [row]);
+      }
+    }
+  };
+  groupSelect.addEventListener('change', renderData);
+  renderData();
 }
 
 function renderTechnique(container, details, activity) {
@@ -345,11 +432,12 @@ function renderTechnique(container, details, activity) {
     select.append(option);
   }
   label.append(select);
+  const { label: setLabel, select: setSelect } = setSelector(details.blocks, 'Serie ');
   const output = node('div');
-  container.append(label, output);
+  container.append(label, setLabel, output);
   const render = () => {
     output.replaceChildren();
-    const rows = details.active.filter(r => r.stroke === select.value && r.distance === activity.poolLength);
+    const rows = selectedSetRows(details, setSelect.value).filter(r => r.stroke === select.value && r.distance === activity.poolLength);
     output.append(node('p', 'hint', `${rows.length} largos de ${strokeName(select.value).toLowerCase()} a ${format(activity.poolLength)} m. Los gráficos conservan el índice original; los huecos son largos de otros estilos.`));
     const trends = node('div', 'summary-grid detail-trends');
     for (const [key, title, unit, formatter] of [['pace', 'Pace drift', '/100 m', paceLabel], ['dps', 'DPS drift', 'm/stroke', format], ['swolf', 'SWOLF drift', '', format], ['tempo', 'Tempo drift', 's/stroke', formatTempo]]) {
@@ -400,6 +488,7 @@ function renderTechnique(container, details, activity) {
     output.append(matrixPanel);
   };
   select.addEventListener('change', render);
+  setSelect.addEventListener('change', render);
   render();
 }
 

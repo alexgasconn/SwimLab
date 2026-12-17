@@ -1386,7 +1386,8 @@ async function showActivity() {
   }
   if (request !== activityRequest) return;
   try {
-    renderActivity(container, activity, dataset, records, { demo, onBack: closeActivity });
+    renderActivity(container, activity, dataset, records, { demo, onBack: closeActivity,
+      personalBestResults: recordResults, inRecordScope: visible.some(row => row.id === activity.id) });
   } catch (error) {
     message.textContent = `Activity analysis failed: ${error.message}`;
     message.setAttribute('role', 'alert');
