@@ -20,6 +20,17 @@ export function createCloudStore(connectionString) {
         lengths JSONB NOT NULL DEFAULT '[]', route JSONB NOT NULL DEFAULT '[]'
       )`);
       await client.query("ALTER TABLE swimlab_activities ADD COLUMN IF NOT EXISTS records JSONB NOT NULL DEFAULT '[]'");
+      await client.query(`CREATE TABLE IF NOT EXISTS swimlab_health_blocks (
+        range_start DATE NOT NULL, range_end DATE NOT NULL, payload JSONB NOT NULL,
+        saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(range_start,range_end)
+      )`);
+      await client.query(`CREATE TABLE IF NOT EXISTS swimlab_health_nights (
+        calendar_date DATE PRIMARY KEY, payload JSONB NOT NULL, saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      await client.query(`CREATE TABLE IF NOT EXISTS swimlab_health_weights (
+        calendar_date DATE PRIMARY KEY, weight_kg REAL NOT NULL, source TEXT NOT NULL,
+        saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
@@ -35,6 +46,13 @@ export function createCloudStore(connectionString) {
     'INSERT INTO swimlab_meta(key,value) VALUES($1,$2::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
     [key, JSON.stringify(value)],
   );
+  async function assertHealthOwner(client, owner) {
+    if (!owner) return;
+    const fingerprint = createHash('sha256').update(String(owner)).digest('hex');
+    const existing = await getMeta(client, 'account');
+    if (existing && existing !== fingerprint) throw new Error('This database belongs to another Garmin account.');
+    await setMeta(client, 'account', fingerprint);
+  }
   return {
     close: () => pool.end(),
     async job() {
@@ -143,6 +161,42 @@ export function createCloudStore(connectionString) {
         await client.query('UPDATE swimlab_activities SET source=$2::jsonb WHERE id=$1', [id, JSON.stringify(row.source)]);
         return true;
       });
+    },
+    async saveHealthBlock(block) {
+      return transaction(async client => {
+        await assertHealthOwner(client, block.owner);
+        await client.query(`INSERT INTO swimlab_health_blocks(range_start,range_end,payload,saved_at)
+          VALUES($1,$2,$3::jsonb,NOW()) ON CONFLICT(range_start,range_end)
+          DO UPDATE SET payload=excluded.payload,saved_at=excluded.saved_at`,
+        [block.from, block.to, JSON.stringify(block)]);
+      });
+    },
+    async saveHealthNight(night) {
+      return transaction(async client => {
+        await assertHealthOwner(client, night.owner);
+        await client.query(`INSERT INTO swimlab_health_nights(calendar_date,payload,saved_at)
+          VALUES($1,$2::jsonb,NOW()) ON CONFLICT(calendar_date)
+          DO UPDATE SET payload=excluded.payload,saved_at=excluded.saved_at`,
+        [night.to, JSON.stringify(night)]);
+      });
+    },
+    async saveHealthWeights(rows) {
+      return transaction(async client => {
+        for (const row of rows) await client.query(`INSERT INTO swimlab_health_weights(calendar_date,weight_kg,source,saved_at)
+          VALUES($1,$2,$3,NOW()) ON CONFLICT(calendar_date)
+          DO UPDATE SET weight_kg=excluded.weight_kg,source=excluded.source,saved_at=excluded.saved_at`,
+        [row.date, row.value, row.source ?? 'google-sheets']);
+      });
+    },
+    async healthData() {
+      return transaction(async client => ({
+        blocks: (await client.query('SELECT payload,saved_at FROM swimlab_health_blocks ORDER BY range_start')).rows
+          .map(row => ({ ...row.payload, savedAt: row.saved_at })),
+        nights: (await client.query('SELECT payload,saved_at FROM swimlab_health_nights ORDER BY calendar_date')).rows
+          .map(row => ({ ...row.payload, savedAt: row.saved_at })),
+        weights: (await client.query(`SELECT calendar_date::TEXT AS date,weight_kg AS value,source,
+          saved_at AS "savedAt" FROM swimlab_health_weights ORDER BY calendar_date`)).rows,
+      }));
     },
     async activityRecords(id) {
       return transaction(async client => {

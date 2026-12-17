@@ -255,7 +255,7 @@ test('correlation matrices are symmetric and preserve missing sample coverage', 
   assert.equal(matrix[2].correlations.get('pace').n, 7);
   assert.equal(matrix[2].correlations.get('swolf').r, 1);
 });
-import { deriveMetrics, localDate, annotateOutliers, histogram, weeklyTrend, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, sessionRankings, swolfTrend, trainingSummary, strokeMix, sortSessions, filterLogbook, oceanmanPlan, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanRace } from './analytics.mjs';
+import { deriveMetrics, localDate, annotateOutliers, histogram, weeklyTrend, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, sessionRankings, swolfTrend, trainingSummary, strokeMix, sortSessions, filterLogbook, oceanmanPlan, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanRace, oceanmanAdvice, dateKey } from './analytics.mjs';
 
 const activity = overrides => deriveMetrics({
   id: '1', name: 'Swim', date: '2026-10-12T08:30:00', type: 'pool', distance: 1000,
@@ -299,6 +299,38 @@ test('weekly mean includes zero weeks and heatmap uses local weekday and hour', 
   assert.equal(cells[0][8], 1);
   assert.equal(cells[0][18], 1);
   assert.equal(cells.flat().reduce((s, count) => s + count, 0), 2);
+});
+
+test('weekly sessions count zero weeks and heart rate averages only measured sessions', () => {
+  const rows = [
+    activity({ date: '2026-10-12T08:00:00', heartRate: 120 }),
+    activity({ date: '2026-10-13T08:00:00', distance: null, heartRate: null }),
+    activity({ date: '2026-10-26T08:00:00', type: 'open_water', heartRate: 150 }),
+  ];
+  const now = new Date('2026-11-01T12:00:00');
+  assert.deepEqual(weeklyTrend(rows, now, 'sessions').map(row => row.value), [2, 0, 1]);
+  assert.deepEqual(weeklyTrend(rows, now, 'heartRate').map(row => row.value), [120, null, 150]);
+});
+
+test('weekly stacked totals retain both environments, unknown types and zero weeks', () => {
+  const rows = [
+    activity({ date: '2026-10-12T08:00:00', type: 'pool', distance: 2000 }),
+    activity({ date: '2026-10-13T08:00:00', type: 'open_water', distance: 3000 }),
+    activity({ date: '2026-10-26T08:00:00', type: 'pool', distance: null }),
+    activity({ date: '2026-11-02T08:00:00', type: 'other', distance: 1000 }),
+  ];
+  const now = new Date('2026-11-08T12:00:00');
+  const distance = weeklyTrend(rows, now, 'distance', { splitByEnvironment: true });
+  assert.deepEqual(distance.map(row => row.value), [5, 0, 0, 1]);
+  assert.deepEqual(distance.map(row => row.segments), [
+    { pool: 2, open_water: 3, other: 0 }, { pool: 0, open_water: 0, other: 0 },
+    { pool: 0, open_water: 0, other: 0 }, { pool: 0, open_water: 0, other: 1 },
+  ]);
+  assert.equal(distance[3].rolling, 1.5);
+  assert.equal(distance[3].partial, true);
+  const sessions = weeklyTrend(rows, now, 'sessions', { splitByEnvironment: true });
+  assert.deepEqual(sessions.map(row => row.value), [2, 0, 1, 1]);
+  assert.deepEqual(sessions[2].segments, { pool: 1, open_water: 0, other: 0 });
 });
 
 test('training patterns aggregate local weekdays, hours, months, environments and pool lengths', () => {
@@ -825,6 +857,21 @@ test('Garmin readiness keeps missing FIT evidence pending without redistributing
   assert.ok(Math.abs(readiness.checks.find(check => check.id === 'long-session').progress - 40 * (1 - 12 / 90)) < 1e-8);
   assert.equal(readiness.evidenceWeight, 87.5);
   assert.ok(readiness.score <= readiness.evidenceWeight);
+});
+
+test('Oceanman advice ranks the largest index gaps and uses recent training context', () => {
+  const pool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(day => activity({
+    id: `pool-${day}`, date: dateKey(new Date(2026, 10, 13 - day)) + 'T08:00:00', distance: 1800, type: 'pool',
+    movingTime: 2400, elapsedTime: 2700 }));
+  const readiness = oceanmanReadiness(pool, oceanmanDate);
+  const advice = oceanmanAdvice(readiness);
+  assert.equal(advice.length, 3);
+  assert.ok(advice.every((item, index) => index === 0 || advice[index - 1].gain >= item.gain));
+  assert.ok(advice.some(item => item.id === 'open-water' && /sin salidas en aguas abiertas/.test(item.detail)));
+  assert.ok(advice.some(item => item.id === 'volume' && /menos sesiones/.test(item.title)));
+  assert.equal(readiness.context.lastLongAgeDays, 0);
+  assert.equal(readiness.context.lastOpenWaterAgeDays, null);
+  assert.deepEqual(oceanmanAdvice(oceanmanReadiness([], oceanmanDate)).map(item => item.level).includes('urgent'), true);
 });
 
 test('Oceanman readiness gives weekly and monthly volume half the total weight', () => {

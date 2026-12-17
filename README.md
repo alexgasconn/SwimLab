@@ -11,60 +11,88 @@ npm ci
 npm start
 ```
 
-Open <http://127.0.0.1:8787>. Paste a **Garmin Personal API** key, or put it
-alone on one line in `.garmin-api-key` in the project root and leave the input
-blank. Select **Sync Garmin + FIT**. The file is ignored by Git and read on each
-sync; a key entered in the form takes precedence. The first import retrieves your swim history and FIT files;
-progress appears in the connection panel. Reloading the page reconnects to an
-in-progress sync. Stop the server with Ctrl+C. Tests: `npm test`.
+Open <http://127.0.0.1:8787>. Put the **Garmin Personal API** key alone on one
+line in `.garmin-api-key` in the project root. The file is ignored by Git and
+read on each sync; a key previously saved in this browser still takes precedence.
+The single **Sincronizar** button updates swimming and FIT first, then up to
+365 days of Health and the weight sheet. Progress and errors are shown below the
+header. Keep the Swim page open until all sources finish; reloading reconnects
+to a running swim import, but the Health phase must be retried if interrupted.
+Stop the server with Ctrl+C. Tests: `npm test`.
 SQLite is experimental in Node 22 and may print a warning.
+`npm start` runs Node with `--use-system-ca`, so it trusts your OS certificate
+store. This is required on networks with a TLS-intercepting proxy (common on
+corporate laptops): without it, outbound HTTPS requests the OS already trusts
+(such as the published Google Sheet used for weight) fail with a generic
+"fetch failed" / certificate error. If you start the server another way, pass
+the same flag or set `NODE_OPTIONS=--use-system-ca`.
 
 ## Health
 
 Use the **Health** link to open a separate dashboard; **Swim** returns to the
-original view. Locally it uses the same optional `.garmin-api-key` or a manually
-entered key. The optional browser "remember" checkbox stores the key **unencrypted**
-in localStorage; uncheck it and load again to remove it. In cloud deployments
-Health uses the server's `GARMIN_API_KEY`, just like Swim.
+original view. Both use the saved local `.garmin-api-key` or a key previously
+saved **unencrypted** in browser localStorage. In cloud deployments both use the
+server's `GARMIN_API_KEY`. The Swim header is the single place to sync both.
 
-Health retrieves data on demand in blocks of at most 28 days, keeps the results
-only in the current page and does not add health data to the database. Large
-periods trigger many Garmin requests; authentication errors and rate limits stop
-the download and already loaded blocks remain visible. Missing metrics are not
-replaced with zero. Diagnostic JSON and sleep details contain sensitive personal
-information. **Cloud access has the same access controls as Swim: this app has
+Health retrieves Garmin data on demand in blocks of at most 28 days and keeps
+those blocks, detailed nights and weight readings in the same local SQLite or
+cloud PostgreSQL installation as Swim. Later page loads first use the saved
+data and only fetch missing or stale blocks. Large periods still trigger many
+Garmin requests; authentication errors and rate limits stop the download and
+saved data remains visible. Missing metrics are not replaced with zero.
+Diagnostic JSON and sleep details contain sensitive personal information.
+The account identifier is fingerprinted and, like Swim, prevents mixing another
+Garmin account into the same database. **Cloud access has the same access controls as Swim: this app has
 no user authentication. Anyone who can reach the deployment can request health
 data using the server key. Protect the entire deployment externally or keep it
 private.** The local server remains loopback-only.
+
+Weight is imported from the published Google Sheet, using the `Dia` and `Pes`
+columns. The default public URL can be replaced with
+`HEALTH_WEIGHT_SHEET_URL`; use a published CSV URL. The import accepts Spanish
+day/month/year dates and decimal comma. Garmin weight values are retained as a
+fallback but sheet values take precedence. Detailed nights combine the Garmin
+sleep window with intraday heart-rate samples from the same and previous day;
+the displayed sleeping minimum excludes all samples outside that window.
 
 The comparison uses available readings from the last 7 calendar days versus the
 preceding 28, showing sample counts. The normal band is that preceding baseline's
 mean ± one population standard deviation and requires 14 readings. The optional
 form index is an illustrative, non-medical indicator, not Garmin's readiness:
-sleep hours, HRV, resting heart rate and stress have equal weights. Each component
+HRV, sleep score, resting heart rate, stress and Body Battery have equal weights.
+Each component
 starts at 50 and changes by 2.5 points per 1% improvement or worsening against the
 baseline, clipped to 0–100; lower heart rate and stress count as improvements.
 It requires at least 3 recent readings and 14 baseline readings per component, and
-at least 3 of 4 components overall; coverage is shown. These thresholds and weights
+at least 3 of 5 components overall; coverage is shown. These thresholds and weights
 are heuristic, not validated or suitable for diagnosis or treatment decisions.
+
+HRV's displayed normal band is the latest 28-day personal mean ± one population
+standard deviation and needs 14 readings. It is descriptive of this account, not
+a universal or clinical range. Sleep plots use bars with a 7-day moving mean;
+VO₂ max uses a 28-day moving mean to make sparse measurements legible.
 
 ## Dashboard
 
-SwimLab opens directly on the swim dashboard and syncs swimming activities only.
+SwimLab opens directly on the swim dashboard.
 Sessions with a recorded distance below 500 m are hidden throughout the app,
 including records and Oceanman, without deleting stored activities. Sessions
 with an unknown distance remain available for data-quality review.
 
 - The **Today** command center opens with the Oceanman readiness index, race countdown,
   current-week plan progress, 7-day load, acute:chronic load, recent open-water pace
-  versus the 6-hour cutoff and the highest-impact next training evidence.
-- Separate Today, Oceanman, Performance, Training patterns, Open-water routes, Personal bests,
-  Swim logbook and Oceanman 14K tabs.
+  versus the 6-hour cutoff, and a stacked pool/open-water chart of the last four weeks.
+- **Cómo subir tu índice** (Inicio and Objetivo) ranks the readiness checks by the
+  points still available and shows the top three actions as urgent, important or
+  improvement items, using the last open-water and long sessions, sessions per week,
+  average session distance and DPS/pace fade.
+- The main tabs are Inicio, Evolución, Actividades, Récords and Objetivo; training
+  patterns are linked from Evolución and routes from Actividades.
 - Timeframe, environment and excluded-session controls are in the collapsible
   filter section above the dashboard. CSV export remains in the header.
   The global date and environment filters apply to the existing analytics; Oceanman
   uses all saved dates and swim types, while respecting the excluded-session toggle.
-- **AI context .md** downloads a Markdown prompt with the current global filter scope,
+- **Contexto IA** downloads a Markdown prompt with the current global filter scope,
   data coverage, environment and stroke summaries, weekly trends, personal bests
   and their monthly history, Oceanman readiness, and every globally filtered logbook
   session. The logbook's own filters and the podium size do not restrict this report;
@@ -72,8 +100,11 @@ with an unknown distance remain available for data-quality review.
   omitted. Nothing is sent to an AI service: review the personal and health data
   before choosing whether to share the downloaded file.
 - Moving pace vs distance scatterplot; pace and distance histograms.
-- Performance expands the session history into 13 linked charts: personal-best pace
-  by distance, pace/distance scatter, weekly trends, distance/pace distributions,
+- Evolución opens with a weekly chart with metric and period selectors. Distance and
+  session totals are stacked by pool and open water; other metrics retain separate
+  environment selection. Global filters still apply. The pace/distance scatter and
+  personal-best pace by distance are visible alongside the weekly chart.
+  Other analyses remain under **Más análisis y gráficas**, including distance/pace distributions,
   SWOLF, pace, swim index, DPS, HR and temperature trends, plus moving-time and
   moving-ratio distributions. Rolling means and point tooltips make trends easier
   to distinguish from individual-session noise.
@@ -109,11 +140,16 @@ with an unknown distance remain available for data-quality review.
 - Configurable top 3/5/10 personal-best selector for exact-length efforts by stroke: sprint
   (40/50/80/100 m), middle distance (200/400/500 m), and long distance
   (800/1000/1500/2000 m), plus 80/100/160/200/400 m individual medley. Results use
-  the current filtered view and recorded pool lengths only.
+  the current filtered view and recorded pool lengths only. The category overview
+  counts distances with a record and dates the most recent current category leader;
+  it does not count historical records that have since been surpassed. Each distance
+  retains its qualifying effort count, activity links and weekly/monthly progress.
+  Distances without a qualifying record are hidden by default and can be shown
+  with **Mostrar distancias sin marca**.
   Open-water records use whole activities within ±7% of 750/1000/1500/1852
   (nautical mile)/3000/5000 m, ranked by moving time. Actual distance and
   moving pace are shown; shorter activities within a range can rank faster.
-  Each podium entry has a **Show advanced stats** disclosure. Pool statistics
+  Each podium entry has a **Ver métricas del esfuerzo** disclosure. Pool statistics
   identify the exact winning active-length range and use only that effort's
   lengths, never session technique averages. Effort elapsed time/pace include
   intervening rests and gaps; active time/pace and stroke metrics exclude them.
@@ -164,6 +200,12 @@ with an unknown distance remain available for data-quality review.
   expandable.
 - Full metric logbook with sortable columns and distance / pool-length filters;
   FIT status, exclusion flags and review controls remain outside the table.
+  The activity calendar offers week, month and year views with previous/next
+  navigation. It follows the global and logbook filters, not table pagination.
+  Daily distance and distance-weighted pace open a dialog listing each session
+  with a link to its activity analysis. Period totals and per-session averages
+  show the number of available distance and moving-time measurements; missing
+  dates are omitted, and the pace combines environments if both are selected.
   The logbook also includes a filtered summary, text search, FIT-status and
   recent-session filters, pagination, a sticky date column and optimized mobile
   cards. Summary and CSV values use the complete filtered result, not only the
@@ -187,8 +229,11 @@ with an unknown distance remain available for data-quality review.
 - Oceanman tab with the supplied 35-week plan, weekday distance, swim-distance
   summaries, four rolling-volume targets, weighted readiness checks and daily /
   weekly / monthly readiness history. Each point shows the historical progress and
-  weighted contribution of every check in a popup opened from each point; a selector plots one check or the overall
-  index. Missing check evidence is not plotted as zero. The first screen prioritizes the next check,
+  weighted contribution of every check in a visual popup opened from each point;
+  its date controls navigate between displayed historical points. A selector plots
+  one check or the overall index. Missing check evidence is not plotted as zero.
+  The index-period selector beside the current score also controls the historical
+  calculation and the checks. The first screen prioritizes the next check,
   28-day score change, current weekly target, 28-day open-water share, load ratio
   and evaluable OW sessions. The full 35-week matrix and seasonal reference are
   collapsed until needed. It analyzes the full saved history and
@@ -222,22 +267,23 @@ the historical rankings at the time of the swim. An activity outside those
 filters cannot be ranked in this view.
 
 Four internal tabs keep the analysis readable:
-- Overview: an executive readout for continuity, FIT coverage, longest block and
-  pace versus comparable sessions, followed by totals, stroke distance shares and
-  a timestamped length/rest ribbon and the ordered distances of detected sets.
-- Sets & lengths: a chronological, expandable list of detected sets and recorded rests.
-  Active lengths stay in the same set until a recorded rest, even across stroke changes
-  or timing anomalies; unrecorded gaps within a set are shown when expanded. Sets show DPS, SPM, tempo and mean SWOLF
-  at a glance, plus stroke count, SPL, TPL, LPM, swim index, timing and sample-weighted
-  heart rate when expanded. Stroke-derived set metrics require recorded counts for
+- Overview: session totals, the ordered distances of detected sets, current top-five
+  personal bests and stroke distance shares. Selecting a set opens its detailed view.
+- Sets & lengths: a timeline of lengths and recorded rests, a set selector and
+  a choice of pace or stroke-count chart. Active lengths stay in the same set until
+  a recorded rest, even across stroke changes or timing anomalies; unrecorded gaps
+  are identified without treating them as rest. A selected set shows its length tiles,
+  DPS, SPM, tempo, mean SWOLF, stroke count, SPL, TPL, LPM, swim index, timing and
+  sample-weighted heart rate. Stroke-derived set metrics require recorded counts for
   every length; missing values are not estimated. The tab also has pace/stroke charts and
   a detailed table including duration, timer, DPS, SPM, tempo, LPM, SWOLF and aligned HR.
   Charts can be filtered to a set, and the exact-length table can be grouped by
   set while retaining recorded rests.
-- Technique & trends: per-stroke/pool-length charts, first/last-quarter medians
+- Technique & trends: session technique metrics, pace versus saved sessions of the
+  same environment, configurable per-stroke/pool-length charts, first/last-quarter medians
   (minimum eight measured lengths), and descriptive Pearson correlations
-  (minimum five varying pairs). Every technique chart explains direction and
-  includes a five-length rolling mean; a full length-metric correlation matrix
+  (minimum five varying pairs). The evolution chart includes a five-length rolling
+  mean; a full length-metric correlation matrix
   highlights the strongest relationships. Shared metric formulas are not evidence
   of causation. The same set selector also filters these charts and statistics.
 - HR & GPS: actual FIT HR samples, recording gaps, sample statistics, optional

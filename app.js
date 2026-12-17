@@ -1,9 +1,12 @@
-import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, correlationMatrix } from './analytics.mjs';
+import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanAdvice, correlationMatrix } from './analytics.mjs';
 import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart } from './charts.js';
 import { renderActivity } from './activity.js';
 import { swimmerContext } from './ai-export.mjs';
 import { openWaterSplits } from './analytics.mjs';
 import { openWaterPaceChart, voyageColor } from './charts.js';
+import { sharedGarminKey } from './garmin-auth.mjs';
+import { syncHealth } from './health-sync.mjs';
+import { createActivityCalendar } from './calendar.js';
 
 const $ = id => document.getElementById(id);
 const cloud = document.documentElement.dataset.storage === 'cloud';
@@ -14,6 +17,7 @@ let visible = [];
 let logbookRows = [];
 let logbookPage = 1;
 let currentPoll = null;
+let syncHealthAfterSwim = false;
 let tableSort = null;
 let recordGroup = 'freestyle';
 let recordResults = null;
@@ -90,13 +94,17 @@ function status(message, error = false) {
   $('status').className = error ? 'error' : '';
 }
 async function api(path, body) {
-  const timeout = cloud ? 110000 : 20000;
+  const timeout = path === '/api/health' ? 115000 : cloud ? 110000 : 20000;
   const response = await fetch(path, body === undefined ? { signal: AbortSignal.timeout(timeout) } : {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? `Request failed (HTTP ${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(data.error ?? `Request failed (HTTP ${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 function setRunning(value) {
@@ -104,6 +112,11 @@ function setRunning(value) {
   for (const id of ['submit', 'demo', 'cached']) $(id).disabled = value;
   $('progress').hidden = !value;
 }
+addEventListener('beforeunload', event => {
+  if (!running) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
 function range() {
   const now = new Date();
   let from = null, to = now;
@@ -136,21 +149,20 @@ function render() {
   const totalDistance = distanceRows.reduce((s, a) => s + a.distance, 0);
   const moving = visible.reduce((s, a) => s + (a.movingTime ?? 0), 0);
   const elapsed = visible.reduce((s, a) => s + (a.elapsedTime ?? 0), 0);
-  $('source').textContent = demo ? 'DEMO / SYNTHETIC DATA' : dataset.activities.length ? cloud ? 'CLOUD POSTGRES / GARMIN' : 'LOCAL SQLITE / GARMIN' : 'NO DATA';
+  $('source').textContent = demo ? 'DEMO · DATOS SINTÉTICOS' : dataset.activities.length ? cloud ? 'NUBE · POSTGRES' : 'LOCAL · SQLITE' : 'SIN DATOS';
   $('source').className = `badge${demo ? ' demo' : ''}`;
-  $('connection').open = dataset.activities.length === 0;
   $('distance').textContent = format(totalDistance / 1000, 2);
   const pool = visible.filter(a => a.type === 'pool').reduce((s, a) => s + (a.distance ?? 0), 0);
-  $('distance-note').textContent = `${format(pool / 1000)} km pool / ${format((totalDistance - pool) / 1000)} km open water`;
+  $('distance-note').textContent = `${format(pool / 1000)} km piscina · ${format((totalDistance - pool) / 1000)} km aguas abiertas`;
   $('duration').textContent = `${Math.floor(moving / 3600)}h ${Math.floor(moving % 3600 / 60)}m`;
-  $('moving-note').textContent = `${time(elapsed)} elapsed / ${percent(divide(moving * 100, elapsed))} moving`;
+  $('moving-note').textContent = `${time(elapsed)} totales · ${percent(divide(moving * 100, elapsed))} en movimiento`;
   $('pace').textContent = paceLabel(divide(timed.reduce((s, a) => s + a.movingTime * 100, 0), timed.reduce((s, a) => s + a.distance, 0)));
   $('count').textContent = visible.length;
-  $('count-note').textContent = `${dated.filter(a => a.excluded).length} flagged or manually excluded${include ? ' (included in this view)' : ' hidden'}`;
+  $('count-note').textContent = `${dated.filter(a => a.excluded).length} marcadas o excluidas${include ? ' (incluidas en esta vista)' : ' (ocultas)'}`;
   const complete = dataset.activities.filter(a => a.fitStatus === 'complete').length;
   const history = dataset.history;
-  $('coverage').textContent = demo ? 'Synthetic demo only. No demo data is written to storage.'
-    : `${dataset.activities.length} saved swims / ${complete} FIT imports / ${dataset.lengths.filter(l => l.active).length} active pool lengths. ${history ? `Last history sync: ${new Date(history.syncedAt).toLocaleString('en')}. ${history.truncated ? 'Scan capped at 5,000 activities; older history may be missing.' : `${history.scanned} activities scanned across all sports.`}` : 'Connect Garmin to build your database.'}`;
+  $('coverage').textContent = demo ? 'Demo sintética: no se guarda ningún dato.'
+    : `${dataset.activities.length} nados guardados · ${complete} FIT importados · ${dataset.lengths.filter(l => l.active).length} largos activos. Las sesiones de menos de 500 m se ocultan, no se borran. ${history ? `Última sincronización: ${new Date(history.syncedAt).toLocaleString('es-ES')}. ${history.truncated ? 'Límite de 5.000 actividades alcanzado: puede faltar historial anterior.' : `${history.scanned} actividades revisadas de todos los deportes.`}` : 'Conecta Garmin para crear tu base de datos.'}`;
   scatterplot($('scatter'), visible);
   distribution($('distance-hist'), visible.map(a => a.distance == null ? null : a.distance / 1000), false);
   distribution($('pace-hist'), visible.map(a => a.pace), true);
@@ -242,17 +254,26 @@ function renderTrainingCharts(patterns) {
 }
 function renderWeekly(scope, from, to) {
   const metric = $('weekly-metric').value;
-  const distance = metric === 'distance';
+  const total = metric === 'distance' || metric === 'sessions';
+  const environment = $('weekly-environment').value;
   const firstMonday = from ? new Date(from) : null;
   if (firstMonday) firstMonday.setDate(firstMonday.getDate() - (firstMonday.getDay() + 6) % 7);
   const first = firstMonday ? dateKey(firstMonday) : null;
-  const weeks = weeklyTrend(scope, new Date(), metric)
+  let weeks = weeklyTrend(total ? scope : scope.filter(activity => activity.type === environment), new Date(), metric, { splitByEnvironment: total })
     .filter(w => (!first || w.date >= first) && w.date <= dateKey(to));
-  $('weekly-method').textContent = distance ? 'Weekly total; weeks without swims count as zero.'
-    : `${metric === 'pace' || metric === 'tempo' ? 'Pool and open-water' : 'Pool-only'} session averages; weeks without measurements are skipped.${metric === 'efficiency' ? ' Swim index = moving speed (m/s) × distance per stroke (m/stroke).' : metric === 'tempo' ? ' Tempo = 60 / SPM, using the recorded stroke-count convention.' : ''}`;
-  weeklyChart($('weekly'), weeks, weeklyMetrics[metric].label, { distance, format: metric === 'pace' ? paceLabel : metric === 'tempo' ? value => format(value, 2) : undefined });
+  if ($('weekly-period').value !== 'all') weeks = weeks.slice(-Number($('weekly-period').value));
+  $('weekly-environment-label').hidden = total;
+  $('weekly-legend').hidden = !total;
+  $('weekly-other-legend').hidden = !weeks.some(week => week.segments?.other > 0);
+  $('weekly-method').textContent = total
+    ? 'Totales por entorno; las semanas sin sesiones cuentan como cero. La semana actual está incompleta.'
+    : 'Media de las sesiones medidas del entorno elegido; las semanas sin datos quedan vacías.';
+  const label = metric === 'distance' ? 'Distancia (km)' : metric === 'sessions' ? 'Sesiones' : weeklyMetrics[metric].label;
+  weeklyChart($('weekly'), weeks, label, { distance: total, stacked: total, format: metric === 'pace' ? paceLabel : metric === 'tempo' ? value => format(value, 2) : undefined });
 }
 $('weekly-metric').addEventListener('change', safeRender);
+$('weekly-environment').addEventListener('change', safeRender);
+$('weekly-period').addEventListener('change', safeRender);
 
 function renderStrokeMix(mix) {
   $('stroke-coverage').textContent = mix.total
@@ -503,7 +524,7 @@ function renderSummary(summary, savedOpenWater) {
     }
     container.append(card);
   }
-  if (!cards.length) container.textContent = 'No sessions match these filters.';
+  if (!cards.length) container.textContent = 'Ninguna sesión coincide con estos filtros.';
 }
 
 function renderStrokeSummary(groups) {
@@ -552,7 +573,7 @@ function renderStrokeSummary(groups) {
   if (!groups.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = 'No classified active FIT lengths in the current filters. Sync Garmin + FIT to enable metrics by stroke.';
+    empty.textContent = 'No hay largos FIT activos clasificados con los filtros actuales. Sincroniza Garmin y FIT para ver métricas por estilo.';
     container.append(empty);
   }
 }
@@ -561,30 +582,30 @@ function recordAdvancedStats(entry, category, openWater) {
   const disclosure = document.createElement('details');
   disclosure.className = 'record-advanced';
   const toggle = document.createElement('summary');
-  toggle.textContent = 'Show advanced stats';
-  toggle.setAttribute('aria-label', `Show advanced stats for ${category} on ${entry.date?.slice(0, 10)}`);
+  toggle.textContent = 'Ver métricas del esfuerzo';
+  toggle.setAttribute('aria-label', `Ver métricas de ${category}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
   disclosure.addEventListener('toggle', () => {
-    const action = disclosure.open ? 'Hide' : 'Show';
-    toggle.textContent = `${action} advanced stats`;
-    toggle.setAttribute('aria-label', `${action} advanced stats for ${category} on ${entry.date?.slice(0, 10)}`);
+    const action = disclosure.open ? 'Ocultar' : 'Ver';
+    toggle.textContent = `${action} métricas del esfuerzo`;
+    toggle.setAttribute('aria-label', `${action} métricas de ${category}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
   });
   const m = entry.metrics;
   const note = document.createElement('p');
   note.className = 'hint';
   note.textContent = openWater
-    ? 'Metrics of this whole open-water activity, using actual distance and moving time. Pool-length metrics do not apply.'
-    : `Exact effort: active lengths ${m.firstLength}-${m.lastLength} of the activity. Effort time and pace include intervening rests/gaps; active time, tempo and technique use only these lengths, not session averages. HR and temperature are unavailable at this effort level.`;
+    ? 'Métricas de toda la actividad, con distancia real y tiempo en movimiento. No se aplican métricas de largos de piscina.'
+    : `Esfuerzo exacto: largos activos ${m.firstLength}–${m.lastLength} de la actividad. El tiempo y el ritmo del esfuerzo incluyen descansos y huecos; el tiempo activo, tempo y técnica usan solo esos largos, no medias de sesión. FC y temperatura no están disponibles para este esfuerzo.`;
   const values = [
-    ['Distance', `${format(m.distance, 2)} m`],
-    [openWater ? 'Moving time' : 'Active length time', time(m.activeTime)],
-    [openWater ? 'Session elapsed' : 'Effort elapsed', time(m.elapsedTime)],
+    ['Distancia', `${format(m.distance, 2)} m`],
+    [openWater ? 'Tiempo en movimiento' : 'Tiempo activo', time(m.activeTime)],
+    [openWater ? 'Tiempo total de sesión' : 'Tiempo total del esfuerzo', time(m.elapsedTime)],
     ['FIT timer', time(m.timerTime)],
-    [openWater ? 'Moving ratio' : 'Active / effort', percent(m.movingRatio == null ? null : m.movingRatio * 100)],
-    ['Record pace', `${paceLabel(entry.pace)} /100 m`],
-    ['Active pace', `${paceLabel(m.activePace)} /100 m`],
-    ...(!openWater ? [['Pool length', `${format(m.poolLength, 2)} m`], ['Lengths', format(m.lengths, 0)]] : []),
-    ...techniqueMetrics.map(([label, get]) => [label, get(m)]),
-    ['HR avg', `${format(m.heartRate, 0)} bpm`], ['Avg temp', `${format(m.temperature, 1)} C`],
+    [openWater ? 'Proporción en movimiento' : 'Activo / esfuerzo', percent(m.movingRatio == null ? null : m.movingRatio * 100)],
+    ['Ritmo del récord', `${paceLabel(entry.pace)} /100 m`],
+    ['Ritmo activo', `${paceLabel(m.activePace)} /100 m`],
+    ...(!openWater ? [['Piscina', `${format(m.poolLength, 2)} m`], ['Largos', format(m.lengths, 0)]] : []),
+    ...techniqueMetrics.map(([label, get]) => [({ 'Strokes': 'Brazadas', 'Tempo (s/stroke)': 'Tempo (s/brazada)', 'DPS (m/stroke)': 'DPS (m/brazada)', 'TPL (s/length)': 'TPL (s/largo)' })[label] ?? label, get(m)]),
+    ['FC media', `${format(m.heartRate, 0)} bpm`], ['Temperatura media', `${format(m.temperature, 1)} °C`],
   ];
   const stats = document.createElement('dl');
   stats.className = 'environment-metrics record-advanced-metrics';
@@ -618,14 +639,16 @@ function renderOceanman(activities) {
   }));
   trendSelect.value = [...trendSelect.options].some(option => option.value === selectedTrend) ? selectedTrend : 'overall';
   $('readiness-window-note').textContent =
-    `Activo: últimos ${windowDays} días; constancia en ${readiness.weekCount} bloques móviles de 7 días. Todas las evidencias del índice quedan dentro de este horizonte.`;
+    `Índice, indicadores y evolución · constancia: ${readiness.weekCount} bloques de 7 días.`;
   const percentValue = value => value == null ? '--' : `${oceanmanFormat(value, 1)}%`;
-  renderOverviewDashboard(dashboard);
+  renderOverviewDashboard(dashboard, activities, now);
+  const completedActivities = activities.filter(activity => localDate(activity.date) <= now);
+  weeklyChart($('overview-weekly'), weeklyTrend(completedActivities, now, 'distance', { splitByEnvironment: true }).slice(-4), 'Distancia (km)', { distance: true, stacked: true });
   $('oceanman-days').textContent = oceanmanFormat(dashboard.race.daysToRace, 0);
   $('oceanman-cutoff-pace').textContent = `${paceLabel(dashboard.race.cutoffPace)} /100 m`;
   $('readiness-score').textContent = percentValue(readiness.score);
-  $('readiness-passed').textContent = `${readiness.completed} de ${readiness.checks.length} checks superados`;
-  $('readiness-coverage').textContent = `Cobertura: ${readiness.evidenceWeight}% del índice con datos evaluables`;
+  $('readiness-passed').textContent = `${readiness.completed} de ${readiness.checks.length} indicadores superados`;
+  $('readiness-coverage').textContent = `${oceanmanFormat(readiness.evidenceWeight, 1)}% del índice con datos`;
 
   const rolling = $('rolling-windows');
   rolling.replaceChildren();
@@ -663,36 +686,38 @@ function renderOceanman(activities) {
   renderReadinessTrend(readinessHistory);
   renderOceanmanPlan(oceanmanPlanRows(activities, now), now);
 }
-function oceanmanPriority(dashboard) {
-  if (!dashboard.lastSession) return {
-    title: 'Empieza con datos reales',
-    note: 'Sincroniza Garmin o carga el demo para calcular el siguiente hito.',
-    current: '--', target: 'Primera sesión registrada', progress: 0,
-  };
-  const check = [...dashboard.readiness.checks]
-    .filter(item => !item.complete)
-    .sort((a, b) => b.weight * (100 - (b.progress ?? 0)) - a.weight * (100 - (a.progress ?? 0)))[0];
-  if (!check) return {
-    title: 'Base de evidencia completa',
-    note: 'Todos los checks están superados. Mantén la carga estable y revisa la progresión, no solo el total.',
-    current: `${dashboard.readiness.checks.length} / ${dashboard.readiness.checks.length} checks`, target: 'Mantener y no asumir sobrecarga', progress: 100,
-  };
-  const nextMilestone = check.milestones?.find(item => !item.done)?.label ?? 'Próximo hito';
-  const plans = {
-    'long-session': ['Amplía la tirada larga', 'La distancia máxima reciente es la palanca más rápida para aportar evidencia de resistencia básica.'],
-    'open-water': ['Prioriza una tirada en aguas abiertas', 'La práctica específica en OW pesa más que añadir otro volumen equivalente en piscina.'],
-    'weekly-volume': ['Construye una base semanal', 'El índice mira los últimos siete días; evita aumentos bruscos de carga.'],
-    'monthly-volume': ['Construye una base mensual', 'El volumen móvil refleja la carga reciente sin depender de un único día.'],
-    continuity: ['Mejora la continuidad registrada', 'En sesiones de 1,5 km o más, busca una mayor proporción de tiempo en movimiento, sin confundirlo con nado ininterrumpido.'],
-    consistency: ['Cierra semanas con frecuencia', 'Tres o más sesiones por semana generan una señal de constancia más útil que una semana aislada.'],
-    specificity: ['Aumenta el trabajo en aguas abiertas', 'El volumen total en piscina no sustituye la adaptación al entorno, al neopreno, la orientación y las condiciones de la carrera.'],
-    technique: ['Añade series de crol con FIT completo', 'El modelo necesita series continuas de al menos 400 m con largos válidos y recuento de brazadas.'],
-  };
-  const [title, note] = plans[check.id];
-  return { title, note, current: check.display, target: nextMilestone, progress: check.progress ?? 0 };
+const adviceLabels = { urgent: 'Urgente', important: 'Importante', tip: 'Mejora' };
+function renderAdvice(container, dashboard) {
+  const advice = dashboard.lastSession ? oceanmanAdvice(dashboard.readiness) : [];
+  const items = advice.length ? advice : [{
+    level: dashboard.lastSession ? 'tip' : 'important',
+    title: dashboard.lastSession ? 'Mantén la progresión' : 'Empieza con datos',
+    detail: dashboard.lastSession ? 'Todos los indicadores están en su objetivo. Mantén una carga estable.'
+      : 'Sincroniza Garmin o explora la demo para recibir consejos basados en tu entrenamiento.',
+  }];
+  container.replaceChildren(...items.map(item => {
+    const row = document.createElement('li');
+    row.className = `advice-item ${item.level}`;
+    const badge = document.createElement('span');
+    badge.className = 'advice-badge';
+    badge.textContent = adviceLabels[item.level];
+    const body = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = item.title;
+    const detail = document.createElement('p');
+    detail.textContent = item.detail;
+    body.append(title, detail);
+    row.append(badge, body);
+    if (item.gain) {
+      const gain = document.createElement('span');
+      gain.className = 'advice-gain';
+      gain.textContent = `hasta +${item.gain} pts`;
+      row.append(gain);
+    }
+    return row;
+  }));
 }
-function renderOverviewDashboard(dashboard) {
-  const priority = oceanmanPriority(dashboard);
+function renderOverviewDashboard(dashboard, activities, now) {
   const score = dashboard.readiness.score;
   const scoreText = score == null ? '--' : `${oceanmanFormat(score, 0)}%`;
   const ring = $('overview-readiness-ring');
@@ -708,16 +733,20 @@ function renderOverviewDashboard(dashboard) {
       : score >= 70 ? 'Preparación en buena dirección; todavía hay hitos con margen de mejora.'
         : score >= 45 ? 'Base en construcción. La prioridad es cerrar el hito con mayor impacto, no sumar métricas al azar.'
           : 'La evidencia actual es todavía baja. Empieza por el siguiente hito específico.';
-  $('overview-priority').textContent = priority.title;
-  $('overview-priority-note').textContent = priority.note;
-  $('overview-priority-current').textContent = priority.current;
-  $('overview-priority-target').textContent = priority.target;
-  $('overview-priority-fill').style.width = `${priority.progress}%`;
+  renderAdvice($('overview-advice'), dashboard);
+  renderAdvice($('oceanman-advice'), dashboard);
 
-  $('overview-week').textContent = dashboard.week.targetKm == null ? '--'
+  const monday = new Date(now);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+  const sessions = activities.filter(activity => {
+    const date = localDate(activity.date);
+    return date >= monday && date <= now;
+  }).length;
+  $('overview-week').textContent = dashboard.week.targetKm == null ? `${oceanmanFormat(dashboard.week.actualKm, 1)} km`
     : `${oceanmanFormat(dashboard.week.actualKm, 1)} / ${oceanmanFormat(dashboard.week.targetKm, 1)} km`;
-  $('overview-week-note').textContent = dashboard.week.targetKm == null ? 'Sin objetivo de semana activa'
-    : `${oceanmanFormat(dashboard.week.remainingKm, 1)} km para completar el objetivo`;
+  $('overview-week-note').textContent = `${sessions} sesiones · ${dashboard.week.targetKm == null ? 'sin objetivo de semana activa'
+    : `${oceanmanFormat(dashboard.week.remainingKm, 1)} km hasta el objetivo`}`;
   $('overview-week-fill').style.width = `${dashboard.week.progress ?? 0}%`;
   $('overview-load').textContent = `${oceanmanFormat(dashboard.load.last7Km, 1)} km`;
   $('overview-load-note').textContent = dashboard.load.deltaPercent == null ? 'No hay base anterior comparable'
@@ -734,15 +763,13 @@ function renderOverviewDashboard(dashboard) {
   $('overview-last').textContent = dashboard.lastSession ? `${oceanmanFormat(dashboard.lastSession.distance / 1000, 1)} km` : '--';
   $('overview-last-note').textContent = dashboard.lastSession
     ? `${dashboard.lastSession.name} · ${localDate(dashboard.lastSession.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : 'Sin sesiones guardadas';
-  $('oceanman-focus-title').textContent = priority.title;
-  $('oceanman-focus-note').textContent = `${priority.note} Estado actual: ${priority.current}; siguiente hito: ${priority.target}.`;
 }
 function renderOceanmanSignals(dashboard) {
   const signalData = [
     ['Objetivo semanal', dashboard.week.targetKm == null ? '--' : `${oceanmanFormat(dashboard.week.actualKm, 1)} / ${oceanmanFormat(dashboard.week.targetKm, 1)} km`,
       `${oceanmanFormat(dashboard.week.remainingKm, 1)} km pendientes · ${dashboard.week.sessions} sesiones`],
-    ['Cambio del índice', dashboard.readinessDelta == null ? '--' : `${dashboard.readinessDelta >= 0 ? '+' : ''}${oceanmanFormat(dashboard.readinessDelta, 1)}%`,
-      'Diferencia entre porcentajes respecto a hace 28 días'],
+    ['Cambio del índice', dashboard.readinessDelta == null ? '--' : `${dashboard.readinessDelta >= 0 ? '+' : ''}${oceanmanFormat(dashboard.readinessDelta, 1)} pp`,
+      'Respecto a hace 28 días'],
     ['Agua abierta · 28 días', `${oceanmanFormat(dashboard.load.openWater28Km, 1)} km`,
       `${oceanmanFormat(dashboard.load.openWaterShare, 0)}% del volumen registrado`],
     ['Carga A:C', dashboard.load.ratio == null ? '--' : oceanmanFormat(dashboard.load.ratio, 2),
@@ -906,14 +933,36 @@ function renderRecords(records) {
   $('record-cards').replaceChildren();
   const openWater = recordGroup === 'open_water';
   $('record-method').textContent = openWater
-    ? 'Whole open-water activities within ±7% of the target distance, ranked by moving time. Actual distance and moving pace are shown; shorter swims within the range may rank faster. No splits are used.'
-    : 'Pool efforts use exact-distance windows of recorded FIT lengths, including rests. Stroke records require at least 90% of the effort distance in that stroke. One best effort per session. IM requires equal butterfly / backstroke / breaststroke / freestyle legs in that order. These are locally calculated efforts, not Garmin official records.';
-  const groups = openWater ? [{ title: 'Open water', distances: openWaterRecordDistances.map(item => item.distance) }]
-    : recordGroup === 'im' ? [{ title: 'Individual medley', distances: [80, 100, 160, 200, 400] }] : recordDistanceGroups;
+    ? 'Actividades completas de aguas abiertas dentro de ±7% de la distancia objetivo, ordenadas por tiempo en movimiento. Se muestran la distancia real y el ritmo; una sesión más corta dentro del rango puede quedar por delante. No se utilizan parciales.'
+    : 'En piscina se usan tramos exactos de largos FIT, incluyendo descansos. Para un estilo se exige al menos un 90% de la distancia en ese estilo. El recuento incluye esfuerzos válidos no solapados; la clasificación conserva el mejor de cada sesión. Estilos requiere tramos iguales de mariposa, espalda, braza y crol en ese orden. Son marcas calculadas aquí, no récords oficiales de Garmin.';
+  const groups = openWater ? [{ title: 'Aguas abiertas', distances: openWaterRecordDistances.map(item => item.distance) }]
+    : recordGroup === 'im' ? [{ title: 'Estilos', distances: [80, 100, 160, 200, 400] }]
+      : recordDistanceGroups.map(group => ({ ...group, title: ({ Sprint: 'Velocidad', 'Middle distance': 'Media distancia', 'Long distance': 'Fondo' })[group.title] ?? group.title }));
   const distances = groups.flatMap(group => group.distances);
   const categoryKey = distance => `${distance}m ${openWater ? 'open water' : recordGroup === 'im' ? 'IM' : recordGroup}`;
+  const leaders = distances.map(distance => records[categoryKey(distance)][0]).filter(Boolean);
+  const latest = leaders.map(entry => entry.date?.slice(0, 10)).filter(Boolean).sort().at(-1);
+  const groupName = ({ freestyle: 'Crol', breaststroke: 'Braza', backstroke: 'Espalda', butterfly: 'Mariposa', im: 'Estilos', open_water: 'Aguas abiertas' })[recordGroup];
+  const overview = $('record-overview');
+  overview.replaceChildren();
+  for (const [label, value] of [['Categoría', groupName], ['Distancias con marca', `${leaders.length} / ${distances.length}`], ['Récord vigente más reciente', latest ?? '--']]) {
+    const item = document.createElement('div');
+    const caption = document.createElement('span'), number = document.createElement('strong');
+    caption.textContent = label;
+    number.textContent = value;
+    item.append(caption, number);
+    overview.append(item);
+  }
   recordPaceChart($('record-pace-chart'), distances.map(distance => ({ distance, entry: records[categoryKey(distance)][0] })));
+  if (!leaders.length && !$('record-show-empty').checked) {
+    const empty = document.createElement('p');
+    empty.className = 'panel record-category-empty';
+    empty.textContent = 'Todavía no hay marcas válidas en esta categoría con los filtros actuales. Activa «Mostrar distancias sin marca» para ver todas las distancias.';
+    $('record-cards').append(empty);
+  }
   for (const group of groups) {
+    const visibleDistances = group.distances.filter(distance => $('record-show-empty').checked || records[categoryKey(distance)].length);
+    if (!visibleDistances.length) continue;
     const section = document.createElement('section');
     section.className = 'record-distance-group';
     const title = document.createElement('h3');
@@ -921,50 +970,53 @@ function renderRecords(records) {
     const grid = document.createElement('div');
     grid.className = 'record-grid';
     section.append(title, grid);
-    for (const distance of group.distances) {
+    for (const distance of visibleDistances) {
       const category = categoryKey(distance);
       const entries = records[category].slice(0, Number($('record-limit').value));
       const card = document.createElement('article');
-      card.className = 'record-card';
+      card.className = `record-card${entries.length ? ' has-record' : ' no-record'}`;
+      const cardHeader = document.createElement('div');
+      cardHeader.className = 'record-card-heading';
       const heading = document.createElement('h3');
-      heading.textContent = openWater ? openWaterRecordDistances.find(item => item.distance === distance).label
-        : recordGroup === 'im' ? category : `${distance}m`;
-      card.append(heading);
+      heading.textContent = openWater ? distance === 1852 ? 'Milla náutica · 1852 m' : openWaterRecordDistances.find(item => item.distance === distance).label
+        : `${distance} m`;
       const attemptCount = records.attempts[category];
       const attempts = document.createElement('small');
       attempts.className = 'record-attempt-count';
-      attempts.textContent = openWater ? `${attemptCount} qualifying ${attemptCount === 1 ? 'session' : 'sessions'}`
-        : `${attemptCount} ${attemptCount === 1 ? 'attempt' : 'attempts'}`;
-      card.append(attempts);
+      attempts.textContent = openWater ? `${attemptCount} ${attemptCount === 1 ? 'sesión válida' : 'sesiones válidas'}`
+        : `${attemptCount} ${attemptCount === 1 ? 'esfuerzo válido' : 'esfuerzos válidos'}`;
+      cardHeader.append(heading, attempts);
+      card.append(cardHeader);
       if (!entries.length) {
         const empty = document.createElement('p');
         empty.className = 'record-empty';
-        empty.textContent = openWater ? 'No qualifying open-water sessions in this view.' : 'No qualifying FIT lengths. No estimated record.';
+        empty.textContent = openWater ? 'Sin sesiones válidas para esta distancia.' : 'Sin esfuerzo FIT válido para esta distancia.';
         card.append(empty);
       }
       entries.forEach((entry, index) => {
         const row = document.createElement('div');
-        row.className = 'podium';
+        row.className = `podium podium-${index + 1}`;
         const rank = document.createElement('span');
         rank.className = 'rank';
-        rank.textContent = String(index + 1).padStart(2, '0');
+        rank.textContent = ['🥇', '🥈', '🥉'][index] ?? `#${index + 1}`;
+        rank.setAttribute('aria-label', `Puesto ${index + 1}`);
         const details = document.createElement('a');
         details.href = `#activity=${encodeURIComponent(entry.id)}`;
         details.className = 'activity-link';
-        details.setAttribute('aria-label', `Analyze activity from ${entry.date?.slice(0, 10)}`);
-        details.textContent = entry.date?.slice(0, 10);
+        details.setAttribute('aria-label', `Analizar actividad ${entry.name ?? ''}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
+        details.textContent = entry.date?.slice(0, 10) ?? 'Sin fecha';
         const stats = document.createElement('small');
         stats.textContent = `${openWater ? `${format(entry.distance, 2)} m · ` : ''}${paceLabel(entry.pace)} /100 m`;
         details.append(stats);
-        row.append(rank, details, podiumTime(entry.duration, openWater ? 'Moving time' : 'Effort time'));
-        row.append(recordAdvancedStats(entry, category, openWater));
+        row.append(rank, details, podiumTime(entry.duration, openWater ? 'En movimiento' : 'Tiempo del esfuerzo'));
+        row.append(recordAdvancedStats(entry, `${heading.textContent} ${groupName}`, openWater));
         card.append(row);
       });
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'secondary record-history-toggle';
-      toggle.textContent = 'Show progress';
-      toggle.setAttribute('aria-label', `Show progress for ${category}`);
+      toggle.textContent = 'Ver evolución';
+      toggle.setAttribute('aria-label', `Ver evolución de ${heading.textContent} ${groupName}`);
       toggle.setAttribute('aria-expanded', 'false');
       const history = document.createElement('div');
       history.id = `record-history-${recordGroup}-${distance}`;
@@ -973,10 +1025,10 @@ function renderRecords(records) {
       const controls = document.createElement('div');
       controls.className = 'record-history-controls';
       const label = document.createElement('label');
-      label.textContent = 'Group by';
+      label.textContent = 'Agrupar por';
       const select = document.createElement('select');
-      select.setAttribute('aria-label', `Group ${heading.textContent} progress by`);
-      for (const [value, name] of [['month', 'Month'], ['week', 'Week']]) {
+      select.setAttribute('aria-label', `Agrupar evolución de ${heading.textContent} por`);
+      for (const [value, name] of [['month', 'Mes'], ['week', 'Semana']]) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = name;
@@ -986,16 +1038,16 @@ function renderRecords(records) {
       controls.append(label);
       const note = document.createElement('p');
       note.className = 'hint';
-      note.textContent = 'Teal: best time in each period with an effort. Gold: best time so far. Dashed violet: smoothed mean of up to the last three periods with an effort (at least two periods needed). All use the current filters; gaps are connected, not zero-filled. Weeks start on Monday.';
+      note.textContent = 'Verde: mejor tiempo de cada periodo con esfuerzo. Dorado: mejor marca acumulada. Violeta discontinua: media suavizada de hasta tres periodos con esfuerzo (mínimo dos). Se aplican los filtros actuales; los huecos se conectan, no se rellenan con ceros. Las semanas empiezan en lunes.';
       const chart = document.createElement('div');
       chart.className = 'chart record-history-chart';
-      const renderHistory = () => recordHistoryChart(chart, personalBestHistory(records[category], select.value), category, select.value);
+      const renderHistory = () => recordHistoryChart(chart, personalBestHistory(records[category], select.value), `${heading.textContent} ${groupName}`, select.value);
       select.addEventListener('change', renderHistory);
       toggle.addEventListener('click', () => {
         history.hidden = !history.hidden;
         toggle.setAttribute('aria-expanded', String(!history.hidden));
-        toggle.textContent = history.hidden ? 'Show progress' : 'Hide progress';
-        toggle.setAttribute('aria-label', `${history.hidden ? 'Show' : 'Hide'} progress for ${category}`);
+        toggle.textContent = history.hidden ? 'Ver evolución' : 'Ocultar evolución';
+        toggle.setAttribute('aria-label', `${history.hidden ? 'Ver' : 'Ocultar'} evolución de ${heading.textContent} ${groupName}`);
         card.classList.toggle('history-open', !history.hidden);
         if (!history.hidden) renderHistory();
       });
@@ -1043,6 +1095,7 @@ function setupLogbookDisplay() {
   $('logbook-colors').addEventListener('change', renderTable);
 }
 setupLogbookDisplay();
+const activityCalendar = createActivityCalendar($('activity-calendar'));
 
 function renderTable() {
   const rows = sortedVisible();
@@ -1114,7 +1167,7 @@ function renderTable() {
     const row = document.createElement('tr');
     const cell = document.createElement('td');
     cell.colSpan = shown.length;
-    cell.textContent = 'No sessions match these filters.';
+    cell.textContent = 'Ninguna sesión coincide con estos filtros.';
     row.append(cell);
     fragment.append(row);
   }
@@ -1241,6 +1294,7 @@ function applyLogbookFilters() {
   logbookRows = filtered;
   logbookPage = 1;
   $('export').disabled = invalid || logbookRows.length === 0;
+  activityCalendar.setActivities(logbookRows);
   renderTable();
 }
 function renderQuality(activities) {
@@ -1248,15 +1302,15 @@ function renderQuality(activities) {
   const flagged = activities.filter(a => a.reasons.length || a.review);
   $('quality-count').textContent = `${flagged.length} to review`;
   for (const a of flagged) appendReview(a, $('quality'));
-  if (!flagged.length) $('quality').textContent = 'No suspicious sessions or manual overrides in this view.';
+  if (!flagged.length) $('quality').textContent = 'Sin sesiones sospechosas ni exclusiones manuales en esta vista.';
   const label = document.createElement('p');
   label.className = 'hint';
-  label.textContent = 'Review any other session:';
+  label.textContent = 'Revisar otra sesión:';
   const picker = document.createElement('select');
   picker.setAttribute('aria-label', 'Choose a session to review');
   const placeholder = document.createElement('option');
   placeholder.value = '';
-  placeholder.textContent = 'Select session...';
+  placeholder.textContent = 'Elige una sesión…';
   picker.append(placeholder);
   for (const a of activities.filter(a => !a.reasons.length && !a.review)) {
     const option = document.createElement('option');
@@ -1332,12 +1386,19 @@ function safeRender() {
   try { render(); } catch (error) { $('export').disabled = true; $('export-ai').disabled = true; status(error.message, true); }
 }
 const tabs = [...document.querySelectorAll('[role="tab"]')];
+const primaryTabs = tabs.filter(tab => !tab.hidden);
+const tabPanels = new Map(tabs.map(tab => [tab.id, tab.getAttribute('aria-controls')]));
+let currentTab = tabs[0];
 function activateTab(tab, moveFocus = false) {
+  currentTab = tab;
   for (const candidate of tabs) {
-    const active = candidate === tab;
+    const active = !candidate.hidden && (candidate === tab
+      || (tab.id === 'training-tab' && candidate.id === 'performance-tab')
+      || (tab.id === 'routes-tab' && candidate.id === 'logbook-tab'));
     candidate.setAttribute('aria-selected', String(active));
     candidate.tabIndex = active ? 0 : -1;
-    $(candidate.getAttribute('aria-controls')).hidden = !active;
+    candidate.setAttribute('aria-controls', active ? tabPanels.get(tab.id) : tabPanels.get(candidate.id));
+    $(tabPanels.get(candidate.id)).hidden = candidate !== tab;
   }
   if (tab.id === 'routes-tab') renderRoutes();
   if (moveFocus) tab.focus();
@@ -1353,12 +1414,12 @@ async function showActivity() {
   document.body.classList.toggle('activity-mode', isActivity);
   $('activity-detail').hidden = !isActivity;
   if (!isActivity) {
-    activateTab(tabs.find(tab => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]);
-    document.title = 'SWIMLAB / Personal swim analytics';
+    activateTab(currentTab);
+    document.title = 'GARMIN LAB / Swim';
     if (activityReturnFocus?.isConnected) activityReturnFocus.focus({ preventScroll: true });
     return;
   }
-  for (const tab of tabs) $(tab.getAttribute('aria-controls')).hidden = true;
+  for (const tab of tabs) $(tabPanels.get(tab.id)).hidden = true;
   const container = $('activity-detail');
   container.replaceChildren();
   const back = document.createElement('button');
@@ -1372,11 +1433,11 @@ async function showActivity() {
   if (!activity) {
     message.textContent = match ? 'Activity not found in the loaded history. Return to the dashboard and load saved data or sync Garmin.' : 'Invalid activity link.';
     message.setAttribute('role', 'alert');
-    document.title = 'SWIMLAB / Activity not found';
+    document.title = 'GARMIN LAB / Swim · Activity not found';
     return;
   }
-  document.title = `SWIMLAB / ${activity.name}`;
-  message.textContent = 'Loading recorded sensor data…';
+  document.title = `GARMIN LAB / Swim · ${activity.name}`;
+  message.textContent = 'Cargando datos de sensores…';
   let records;
   try {
     records = demo ? { records: (dataset.records ?? []).filter(r => r.activityId === activity.id), recordsStatus: 'complete' }
@@ -1389,7 +1450,7 @@ async function showActivity() {
     renderActivity(container, activity, dataset, records, { demo, onBack: closeActivity,
       personalBestResults: recordResults, inRecordScope: visible.some(row => row.id === activity.id) });
   } catch (error) {
-    message.textContent = `Activity analysis failed: ${error.message}`;
+    message.textContent = `No se pudo analizar la actividad: ${error.message}`;
     message.setAttribute('role', 'alert');
     container.replaceChildren(back, message);
   }
@@ -1404,13 +1465,13 @@ addEventListener('hashchange', event => {
 for (const tab of tabs) {
   tab.addEventListener('click', () => activateTab(tab));
   tab.addEventListener('keydown', event => {
-    const index = tabs.indexOf(tab);
-    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
-      : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
-        : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+    const index = primaryTabs.indexOf(tab);
+    const next = event.key === 'ArrowRight' ? (index + 1) % primaryTabs.length
+      : event.key === 'ArrowLeft' ? (index + primaryTabs.length - 1) % primaryTabs.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? primaryTabs.length - 1 : -1;
     if (next >= 0) {
       event.preventDefault();
-      activateTab(tabs[next], true);
+      activateTab(primaryTabs[next], true);
     }
   });
 }
@@ -1419,7 +1480,7 @@ for (const button of document.querySelectorAll('[data-go-tab]')) {
     const target = $(button.dataset.goTab);
     if (target) {
       activateTab(target);
-      $('tab-oceanman').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $(tabPanels.get(target.id)).scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
 }
@@ -1466,6 +1527,7 @@ for (const button of document.querySelectorAll('[data-trend-period]')) {
 }
 $('readiness-trend-check').addEventListener('change', () => renderReadinessTrend(readinessHistory));
 $('readiness-window').addEventListener('change', safeRender);
+$('record-show-empty').addEventListener('change', () => { if (recordResults) renderRecords(recordResults); });
 for (const button of $('record-groups').querySelectorAll('button')) {
   button.addEventListener('click', () => {
     recordGroup = button.dataset.recordGroup;
@@ -1509,39 +1571,55 @@ function dashboardDataset(data) {
   return data;
 }
 async function pollSync() {
+  let swimIssue = null;
   try {
     const job = cloud ? await api('/api/sync', { action: 'step' }) : await api('/api/sync');
-    setRunning(job.state === 'running');
     $('progress').max = Math.max(1, job.total);
     $('progress').value = job.done;
     status(job.message, ['error', 'partial'].includes(job.state));
     if (job.state === 'running') {
+      setRunning(true);
       currentPoll = setTimeout(pollSync, 1500);
     } else {
       currentPoll = null;
       await loadSaved();
-      status(job.message, ['error', 'partial'].includes(job.state));
+      const swimError = ['error', 'partial'].includes(job.state);
+      if (swimError) swimIssue = `Natación: ${job.message}`;
+      if (syncHealthAfterSwim) {
+        syncHealthAfterSwim = false;
+        $('progress').removeAttribute('value');
+        const key = cloud ? null : sharedGarminKey();
+        const errors = await syncHealth({
+          today: dateKey(new Date()),
+          request: body => api('/api/health', body ? { ...body, ...(cloud ? {} : { apiKey: key }) } : undefined),
+          onStatus: message => status(`${message} Mantén esta página abierta hasta terminar.`),
+        });
+        const messages = [...(swimIssue ? [swimIssue] : []), ...errors];
+        status(messages.length ? `Actualización incompleta: ${messages.join('; ')}. Se conservan los datos guardados.`
+          : 'Natación, salud y peso actualizados. Datos guardados.', messages.length > 0);
+      } else status(job.message, swimError);
+      setRunning(false);
     }
   } catch (error) {
+    syncHealthAfterSwim = false;
     setRunning(false);
-    status(`Cannot check sync progress: ${error.message} Reload to reconnect or retry.`, true);
+    status(`Actualización interrumpida: ${[swimIssue, error.message].filter(Boolean).join('; ')}. Se conservan los datos guardados; vuelve a sincronizar para reintentar.`, true);
   }
 }
-$('connect').addEventListener('submit', async event => {
-  event.preventDefault();
+$('submit').addEventListener('click', async () => {
   if (running) return;
-  const apiKey = cloud ? null : $('key').value.trim();
-  $('key').value = '';
+  const apiKey = cloud ? null : sharedGarminKey();
   setRunning(true);
-  status('Connecting to Garmin...');
+  status('Conectando con Garmin… Mantén esta página abierta hasta terminar.');
   try {
     await api('/api/sync', cloud ? { action: 'start' } : { apiKey });
+    syncHealthAfterSwim = true;
     if (currentPoll) clearTimeout(currentPoll);
     await pollSync();
   } catch (error) { setRunning(false); status(error.message, true); }
 });
 $('cached').addEventListener('click', async () => {
-  try { await loadSaved(); status(`Loaded ${cloud ? 'cloud' : 'locally'} saved metrics. No Garmin request was made.`); }
+  try { await loadSaved(); status(`Datos guardados cargados ${cloud ? 'desde la nube' : 'en local'}. No se ha consultado Garmin.`); }
   catch (error) { status(error.message, true); }
 });
 $('export').addEventListener('click', () => {
@@ -1579,12 +1657,11 @@ $('export-ai').addEventListener('click', () => {
     link.download = `swimlab-context-${demo ? 'DEMO-' : ''}${dateKey(now)}.md`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status('Markdown downloaded. Review personal and health data before sharing it with an AI.');
-  } catch (error) { status(`Cannot export AI context: ${error.message}`, true); }
+    status('Markdown descargado. Revisa los datos personales y de salud antes de compartirlo con una IA.');
+  } catch (error) { status(`No se pudo exportar el contexto de IA: ${error.message}`, true); }
 });
 $('demo').addEventListener('click', () => {
   demo = true;
-  $('key').value = '';
   dataset = { activities: [], lengths: [], routePoints: [], records: [], history: null };
   for (let i = 0; i < 72; i++) {
     const date = new Date();
@@ -1649,21 +1726,17 @@ $('demo').addEventListener('click', () => {
   $('to-label').hidden = true;
   render();
   void showActivity();
-  status('Demo loaded: synthetic data only. Storage has not been changed.');
+  status('Demo cargada: solo datos sintéticos. El almacenamiento no ha cambiado.');
 });
 
 if (cloud) {
-  $('key-label').hidden = true;
-  $('key').hidden = true;
-  $('key').required = false;
-  $('connection-note').textContent = 'The Garmin key is configured as a server environment variable. Swim metrics, pool lengths and available GPS routes are stored in PostgreSQL. Keep Vercel Deployment Protection enabled for all deployments.';
-  $('privacy-note').textContent = 'SWIMLAB / Independent personal dashboard, not affiliated with Garmin. Cloud storage contains sensitive health and GPS data. Protect all deployments and database access.';
+  $('privacy-note').textContent = 'SwimLab · panel personal independiente, sin relación con Garmin. El almacenamiento en la nube contiene datos sensibles de salud y GPS: protege los despliegues y el acceso a la base de datos.';
 }
 try {
   await loadSaved();
   const job = await api('/api/sync');
   if (job.state === 'running') await pollSync();
-  else status(dataset.activities.length ? 'Loaded your saved swimming history. Sync Garmin to retrieve new activities.' : 'No saved history yet. Connect Garmin or explore the demo.');
+  else status(dataset.activities.length ? 'Datos guardados cargados. Sincroniza para buscar novedades.' : 'Sin datos guardados. Sincroniza o explora el demo.');
 } catch (error) {
-  status(`Cannot load local history: ${error.message}`, true);
+  status(`No se pudo cargar el historial local: ${error.message}`, true);
 }

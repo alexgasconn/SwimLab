@@ -291,7 +291,9 @@ function monday(date) {
 
 export const weeklyMetrics = {
   distance: { label: 'Distance (km)', value: a => a.distance / 1000 },
+  sessions: { label: 'Sessions', value: () => 1 },
   pace: { label: 'Pace (/100 m)', value: a => positive(a.pace) },
+  heartRate: { label: 'Heart rate (bpm)', value: a => positive(a.heartRate) },
   dps: { label: 'DPS (m/stroke)', value: a => positive(a.dps) },
   spl: { label: 'SPL (strokes/length)', value: a => positive(a.spl) },
   swolf: { label: 'SWOLF', value: a => positive(a.swolf) },
@@ -301,20 +303,25 @@ export const weeklyMetrics = {
   tempo: { label: 'Tempo (s/stroke)', value: a => positive(a.tempo) },
 };
 
-export function weeklyTrend(activities, now = new Date(), metric = 'distance') {
-  const valid = activities.filter(a => !Number.isNaN(localDate(a.date).getTime()) && a.distance > 0);
+export function weeklyTrend(activities, now = new Date(), metric = 'distance', { splitByEnvironment = false } = {}) {
+  const valid = activities.filter(a => !Number.isNaN(localDate(a.date).getTime())
+    && (metric === 'sessions' || metric === 'heartRate' || a.distance > 0));
   if (!valid.length) return [];
-  const isDistance = metric === 'distance';
+  const isTotal = metric === 'distance' || metric === 'sessions';
   const definition = weeklyMetrics[metric];
   const totals = new Map();
   for (const a of valid) {
-    if (!isDistance && metric !== 'pace' && metric !== 'tempo' && a.type !== 'pool') continue;
+    if (!isTotal && metric !== 'pace' && metric !== 'tempo' && metric !== 'heartRate' && a.type !== 'pool') continue;
     const value = definition.value(a);
     if (value == null) continue;
     const key = dateKey(monday(localDate(a.date)));
-    const bucket = totals.get(key) ?? { sum: 0, count: 0 };
+    const bucket = totals.get(key) ?? { sum: 0, count: 0, pool: 0, open_water: 0, other: 0 };
     bucket.sum += value;
     bucket.count++;
+    if (isTotal && splitByEnvironment) {
+      const environment = a.type === 'pool' || a.type === 'open_water' ? a.type : 'other';
+      bucket[environment] += value;
+    }
     totals.set(key, bucket);
   }
   const first = monday(new Date(Math.min(...valid.map(a => localDate(a.date).getTime()))));
@@ -325,8 +332,10 @@ export function weeklyTrend(activities, now = new Date(), metric = 'distance') {
   for (const cursor = first; cursor <= last; cursor.setDate(cursor.getDate() + 7)) {
     const key = dateKey(cursor);
     const bucket = totals.get(key);
-    const value = isDistance ? bucket?.sum ?? 0 : bucket ? bucket.sum / bucket.count : null;
-    weeks.push({ date: key, value, rolling: null, partial: key === dateKey(monday(now)) });
+    const value = isTotal ? bucket?.sum ?? 0 : bucket ? bucket.sum / bucket.count : null;
+    const segments = isTotal && splitByEnvironment
+      ? { pool: bucket?.pool ?? 0, open_water: bucket?.open_water ?? 0, other: bucket?.other ?? 0 } : null;
+    weeks.push({ date: key, value, rolling: null, partial: key === dateKey(monday(now)), ...(segments ? { segments } : {}) });
     if (weeks.length >= 4) {
       const recent = weeks.slice(-4).map(w => w.value).filter(v => v != null);
       weeks.at(-1).rolling = divide(recent.reduce((sum, v) => sum + v, 0), recent.length);
@@ -937,7 +946,74 @@ export function oceanmanReadiness(activities, asOf = new Date(), lengths = [], w
     checks: definitions, windowDays, weekCount,
     technique: { samples: techniqueSessions.length, paceFade, dpsLoss, sessions: techniqueSessions },
     specificity: { openWaterShare, openWaterKm: eightWeekOpenWater / 1000, totalKm: eightWeekDistance / 1000 },
+    context: {
+      lastLongAgeDays: longSessions.length ? Math.min(...longSessions.map(ageDays)) : null,
+      lastOpenWaterAgeDays: eightWeekOpenWater > 0 ? Math.min(...recent.filter(a => a.type === 'open_water').map(ageDays)) : null,
+      sessionsPerWeek: recent.filter(a => ageDays(a) < 28).length / 4,
+      avgSessionKm: mean(recent.filter(a => ageDays(a) < 28).map(a => a.distance / 1000)),
+      weeklyKm,
+    },
   };
+}
+
+const adviceNumber = (value, digits = 1) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
+
+// Ranks the readiness checks by the index points still available and turns them into concrete actions.
+export function oceanmanAdvice(readiness, limit = 3) {
+  const checks = Object.fromEntries(readiness.checks.map(check => [check.id, check]));
+  const lost = (...ids) => ids.reduce((sum, id) => sum + (checks[id]
+    ? checks[id].weight * (100 - (checks[id].progress ?? 0)) / 100 : 0), 0);
+  const { context, specificity, technique, windowDays } = readiness;
+  const days = value => `${adviceNumber(value, 0)} ${value === 1 ? 'día' : 'días'}`;
+  const candidates = [];
+
+  const openWaterParts = [
+    specificity.openWaterShare == null ? null : `${adviceNumber(specificity.openWaterShare, 0)}% de tu volumen es aguas abiertas (objetivo 35%)`,
+    context.lastOpenWaterAgeDays == null ? `sin salidas en aguas abiertas en ${windowDays} días` : `última salida hace ${days(context.lastOpenWaterAgeDays)}`,
+  ].filter(Boolean);
+  candidates.push({ id: 'open-water', impact: lost('open-water', 'specificity'), title: 'Más aguas abiertas',
+    detail: `${openWaterParts.join('; ')}. Sustituye una sesión de piscina por una salida de 3–5 km.` });
+
+  const long = checks['long-session'];
+  candidates.push({ id: 'long-session', impact: lost('long-session'), title: 'Otra tirada larga',
+    detail: context.lastLongAgeDays == null
+      ? `Ninguna sesión de 1,5 km o más en ${windowDays} días; apunta a 5 km.`
+      : `La última tirada de 1,5 km o más fue hace ${days(context.lastLongAgeDays)}; tu mejor registro vigente es ${long.display} frente a 5 km.` });
+
+  const weeklyTarget = 20;
+  const sessionsPerWeek = context.sessionsPerWeek;
+  const manySessions = sessionsPerWeek >= 3;
+  candidates.push({ id: 'volume', impact: lost('weekly-volume', 'monthly-volume'),
+    title: manySessions ? 'Más distancia por sesión, menos sesiones por semana' : 'Sube el volumen semanal',
+    detail: manySessions
+      ? `Haces ${adviceNumber(sessionsPerWeek)} sesiones por semana de ${adviceNumber(context.avgSessionKm ?? 0)} km de media; con ese ritmo, ${adviceNumber(weeklyTarget / sessionsPerWeek)} km por sesión te llevan a ${weeklyTarget} km semanales.`
+      : `${adviceNumber(context.weeklyKm)} km en 7 días frente a ${weeklyTarget} km de referencia: añade una sesión o alarga las que ya haces.` });
+
+  const dpsLoss = technique.dpsLoss;
+  const paceFade = technique.paceFade;
+  candidates.push({ id: 'technique', impact: lost('technique'),
+    title: dpsLoss != null && dpsLoss > 5 ? 'Mejora el DPS' : paceFade != null && paceFade > 5 ? 'Mantén el ritmo en series largas' : 'Registra series de crol de 400 m o más',
+    detail: dpsLoss != null && dpsLoss > 5
+      ? `Pierdes un ${adviceNumber(dpsLoss)}% de DPS entre el inicio y el final de las series de crol (objetivo: 5% o menos).`
+      : paceFade != null && paceFade > 5
+        ? `Te ralentizas un ${adviceNumber(paceFade)}% dentro de las series de crol (objetivo: 5% o menos).`
+        : 'Hacen falta al menos tres sesiones con series continuas de crol de 400 m o más y datos FIT completos.' });
+
+  const consistency = checks.consistency;
+  const continuity = checks.continuity;
+  candidates.push({ id: 'consistency', impact: lost('consistency', 'continuity'),
+    title: !consistency.complete ? 'Más constancia semanal' : 'Menos pausas en la sesión',
+    detail: !consistency.complete
+      ? `${consistency.display} con tres sesiones o más; cierra más semanas con ese mínimo.`
+      : continuity.available
+        ? `Solo ${continuity.display} del tiempo en movimiento; reduce descansos largos en sesiones de 1,5 km o más.`
+        : 'Necesitas al menos tres sesiones de 1,5 km o más con tiempos válidos para medir la continuidad.' });
+
+  return candidates.filter(item => item.impact > 0.5)
+    .sort((a, b) => b.impact - a.impact)
+    .slice(0, limit)
+    .map(item => ({ ...item, gain: Math.round(item.impact),
+      level: item.impact >= 10 ? 'urgent' : item.impact >= 4 ? 'important' : 'tip' }));
 }
 
 export function oceanmanReadinessHistory(activities, asOf = new Date(), lengths = [], windowDays = 90) {

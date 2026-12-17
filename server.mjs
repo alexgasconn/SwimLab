@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { connectGarmin, GarminError } from './garmin.mjs';
 import { openStore } from './store.mjs';
 import { healthRequest, HealthInputError } from './health-api.mjs';
+import { importWeightSheet } from './health-import.mjs';
 
 export { loadSwimming, normalizeActivities } from './garmin.mjs';
 const origin = 'http://127.0.0.1:8787';
@@ -60,6 +61,7 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
     if (req.headers.host !== new URL(origin).host) { json(403, { error: 'Host not allowed. Use http://127.0.0.1:8787.' }); return; }
     try {
       if (req.method === 'GET' && req.url === '/api/data') { json(200, store.data()); return; }
+      if (req.method === 'GET' && req.url === '/api/health') { json(200, store.healthData()); return; }
       if (req.method === 'GET' && req.url.startsWith('/api/data?')) {
         const query = new URL(req.url, origin).searchParams;
         const id = query.get('id');
@@ -89,21 +91,39 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
           if (!store.review(data.id, data.decision)) { json(404, { error: 'Activity not found.' }); return; }
           json(200, { saved: true }); return;
         }
+        if (req.url === '/api/health' && data?.action === 'weights') {
+          try {
+            const rows = await importWeightSheet(fetcher);
+            store.saveHealthWeights(rows);
+            json(200, { rows, saved: rows.length });
+          } catch (error) {
+            const tlsHint = error.cause?.code === 'SELF_SIGNED_CERT_IN_CHAIN' || error.cause?.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+              ? ' A corporate TLS-intercepting proxy may be blocking this request; run "npm start" (uses --use-system-ca) or set NODE_OPTIONS=--use-system-ca.' : '';
+            console.error(`Weight import failed: ${error.message}.${tlsHint}`);
+            json(502, { error: 'No se pudo importar el peso de la hoja publicada.' });
+          }
+          return;
+        }
         if (job.state === 'running') { json(409, { error: 'A sync is already running.' }); return; }
         let key = data?.apiKey;
         if (key !== undefined && typeof key !== 'string') { json(400, { error: 'Enter a valid API key.' }); return; }
         if (!key?.trim()) {
           try { key = await readFile(keyFile, 'utf8'); }
           catch (error) {
-            if (error.code === 'ENOENT') { json(400, { error: 'Enter an API key or create the local .garmin-api-key file.' }); return; }
+            if (error.code === 'ENOENT') { json(400, { error: 'No hay clave guardada. Configura el archivo local .garmin-api-key.' }); return; }
             console.error('Cannot read the local Garmin API key file.');
             json(500, { error: 'Cannot read the local .garmin-api-key file. Check its permissions.' }); return;
           }
         }
         key = key.trim();
-        if (!key || /[\r\n]/.test(key)) { json(400, { error: 'Enter a valid API key or provide one line in .garmin-api-key.' }); return; }
+        if (!key || /[\r\n]/.test(key)) { json(400, { error: 'La clave guardada no es válida; revisa .garmin-api-key.' }); return; }
         if (req.url === '/api/health') {
-          try { json(200, await healthRequest(data, key, fetcher)); }
+          try {
+            const result = await healthRequest(data, key, fetcher);
+            if (data.action === 'night') store.saveHealthNight(result);
+            else store.saveHealthBlock(result);
+            json(200, result);
+          }
           catch (error) {
             if (error instanceof HealthInputError) { json(400, { error: error.message }); return; }
             if (error instanceof GarminError) { json(error.status === 429 ? 429 : 502, { error: error.message }); return; }
@@ -123,6 +143,9 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
         '/health.html': ['health.html', 'text/html'],
         '/health.js': ['health.js', 'text/javascript'],
         '/health-analytics.mjs': ['health-analytics.mjs', 'text/javascript'],
+        '/garmin-auth.mjs': ['garmin-auth.mjs', 'text/javascript'],
+        '/health-sync.mjs': ['health-sync.mjs', 'text/javascript'],
+        '/calendar.js': ['calendar.js', 'text/javascript'],
         '/app.js': ['app.js', 'text/javascript'],
         '/charts.js': ['charts.js', 'text/javascript'],
         '/analytics.mjs': ['analytics.mjs', 'text/javascript'],

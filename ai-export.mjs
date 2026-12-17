@@ -46,7 +46,7 @@ export function swimmerContext({ activities, lengths, records, columns, filters,
       weekly.get(week.date)[metric] = week.value;
     }
   }
-  sections.push('## Tendencias semanales\nSemanas desde el lunes; distancia total en km (cero si no hay sesión). Ritmo y tempo: medias de sesiones de piscina y aguas abiertas; otras métricas técnicas: medias de sesiones de piscina. La semana actual está incompleta.\n' +
+  sections.push('## Tendencias semanales\nSemanas desde el lunes; distancia total en km y número de sesiones (cero si no hay sesión). Ritmo, frecuencia cardiaca y tempo: medias de sesiones de piscina y aguas abiertas; otras métricas técnicas: medias de sesiones de piscina. La semana actual está incompleta.\n' +
     table(['Inicio', 'Incompleta', ...metrics.map(metric => weeklyMetrics[metric].label)],
       [...weekly.values()].map(week => [week.date, week.partial ? 'sí' : 'no', ...metrics.map(metric => number(week[metric]))])));
   const categories = Object.entries(records).filter(([key]) => key !== 'attempts');

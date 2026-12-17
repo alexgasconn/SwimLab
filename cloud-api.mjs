@@ -1,6 +1,7 @@
 import { createCloudStore } from './cloud-store.mjs';
 import { connectGarmin, GarminError } from './garmin.mjs';
 import { healthRequest, HealthInputError } from './health-api.mjs';
+import { importWeightSheet } from './health-import.mjs';
 
 let store;
 function getStore() {
@@ -21,10 +22,27 @@ export function cloudHandler(endpoint, dependencies = {}) {
           return send(403, { error: 'Request not allowed.' });
         }
       }
+      const database = dependencies.store ?? getStore();
+      if (endpoint === 'health' && req.method === 'GET') return send(200, await database.healthData());
+      if (endpoint === 'health' && req.method === 'POST' && req.body?.action === 'weights') {
+        try {
+          const rows = await importWeightSheet(dependencies.weightFetcher ?? fetch);
+          await database.saveHealthWeights(rows);
+          return send(200, { rows, saved: rows.length });
+        } catch (error) {
+          console.error(`Cloud weight import failed: ${error.message}`);
+          return send(502, { error: 'No se pudo importar el peso de la hoja publicada.' });
+        }
+      }
       if (endpoint === 'health' && req.method === 'POST') {
         const key = dependencies.apiKey ?? process.env.GARMIN_API_KEY;
         if (typeof key !== 'string' || !key.trim() || /[\r\n]/.test(key)) return send(503, { error: 'GARMIN_API_KEY is not configured on the server.' });
-        try { return send(200, await healthRequest(req.body, key.trim(), dependencies.fetcher)); }
+        try {
+          const result = await healthRequest(req.body, key.trim(), dependencies.fetcher);
+          if (req.body.action === 'night') await database.saveHealthNight(result);
+          else await database.saveHealthBlock(result);
+          return send(200, result);
+        }
         catch (error) {
           if (error instanceof HealthInputError) return send(400, { error: error.message });
           if (error instanceof GarminError) return send(error.status === 429 ? 429 : 502, { error: error.message });
@@ -32,7 +50,6 @@ export function cloudHandler(endpoint, dependencies = {}) {
           return send(502, { error: 'Health: error de red o respuesta inválida.' });
         }
       }
-      const database = dependencies.store ?? getStore();
       if (endpoint === 'data' && req.method === 'GET') {
         if (req.query?.id !== undefined) {
           const id = req.query.id;

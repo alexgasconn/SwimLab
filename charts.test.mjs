@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart } from './charts.js';
+import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart } from './charts.js';
 import { correlationMatrix, dateKey } from './analytics.mjs';
 
 class Node {
@@ -13,6 +13,30 @@ class Node {
   replaceChildren(...children) { this.children = children; }
   get childElementCount() { return this.children.length; }
 }
+
+test('weekly stacked chart keeps environment segments proportional and labels zero weeks', () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: name => new Node(name), createElementNS: (_, name) => new Node(name) };
+  try {
+    const container = new Node('div');
+    weeklyChart(container, [
+      { date: '2026-11-02', value: 5, rolling: 3, segments: { pool: 2, open_water: 3, other: 0 }, partial: false },
+      { date: '2026-11-09', value: 0, rolling: 2, segments: { pool: 0, open_water: 0, other: 0 }, partial: true },
+      { date: '2026-11-16', value: 1, rolling: 2, segments: { pool: 0, open_water: 0, other: 1 }, partial: false },
+    ], 'Distancia (km)', { distance: true, stacked: true });
+    const marks = container.children[0].children;
+    const pool = marks.find(node => node.attributes.class === 'weekly-segment weekly-pool');
+    const open = marks.find(node => node.attributes.class === 'weekly-segment weekly-open_water');
+    assert.ok(Math.abs(Number(open.attributes.height) / Number(pool.attributes.height) - 1.5) < 1e-10);
+    assert.ok(Math.abs(Number(open.attributes.y) + Number(open.attributes.height) - Number(pool.attributes.y)) < 1e-10);
+    assert.match(pool.attributes['aria-label'], /Piscina: 2.*Aguas abiertas: 3.*Total: 5/);
+    assert.equal(pool.attributes.tabindex, '0');
+    const zero = marks.find(node => node.attributes.class === 'weekly-zero');
+    assert.match(zero.attributes['aria-label'], /semana actual incompleta.*Total: 0/);
+    assert.match(marks.find(node => node.attributes.class === 'weekly-segment weekly-other').attributes['aria-label'], /Sin clasificar: 1.*Total: 1/);
+    assert.equal(marks.filter(node => node.name === 'path' && node.attributes.stroke === '#f5bc72').length, 1);
+  } finally { globalThis.document = previous; }
+});
 
 test('open-water comparison shares a scale and joins available points without inventing missing splits', () => {
   const previous = globalThis.document;
@@ -63,13 +87,13 @@ test('readiness chart exposes every historical breakdown and leaves missing chec
     const history = [0, 1, 2].map((index) => ({
       date: `2026-11-0${index + 1}`, score: 20 + index, evidenceWeight: 75,
       checks: [
-        { id: 'volume', title: 'Volumen', progress: index === 1 ? null : 40 + index * 10, weight: 25, available: index !== 1 },
+        { id: 'volume', title: 'Volumen', progress: index === 1 ? null : index === 2 ? 0 : 40, weight: 25, available: index !== 1 },
         { id: 'technique', title: 'Técnica', progress: null, weight: 5, available: false },
       ],
     }));
     readinessTrendChart(container, history, 'day', 'volume');
     const [svg, dateLabel, popup] = container.children;
-    const [popupHeader, detail] = popup.children;
+    const [popupHeader, navigation, detail] = popup.children;
     const path = svg.children.find(node => node.attributes.class === 'readiness-line');
     assert.equal((path.attributes.d.match(/M/g) ?? []).length, 2);
     const points = svg.children.filter(node => node.attributes.class === 'readiness-point');
@@ -77,9 +101,28 @@ test('readiness chart exposes every historical breakdown and leaves missing chec
     assert.ok(!popup.open);
     points[0].events.click();
     assert.equal(popup.open, true);
-    assert.match(popupHeader.children[0].textContent, /2026-11-01/);
-    assert.match(detail.children[1].children[0].textContent, /40%.*10% de 25%/);
-    assert.match(detail.children[1].children[1].textContent, /--/);
+    assert.equal(popupHeader.children[0].textContent, 'Desglose de preparación');
+    assert.match(navigation.children[1].textContent, /1 de noviembre de 2026/);
+    assert.equal(detail.children[0].children[0].children[1].textContent, '20%');
+    const [volume, technique] = detail.children[2].children;
+    assert.equal(volume.children[0].children[1].textContent, '40%');
+    assert.equal(volume.children[2].textContent, 'Aporta 10 de 25 puntos');
+    assert.equal(volume.children[1].attributes['aria-valuenow'], '40');
+    assert.match(volume.className, /is-selected/);
+    assert.equal(technique.children[0].children[1].textContent, 'Sin datos');
+    assert.equal(technique.children[2].textContent, 'Sin datos · hasta 5 puntos');
+    assert.equal(technique.children[1].attributes['aria-valuetext'], 'Sin datos');
+    assert.equal(navigation.children[0].disabled, true);
+    navigation.children[2].events.click();
+    assert.match(navigation.children[1].textContent, /2 de noviembre de 2026/);
+    assert.equal(detail.children[2].children[0].children[0].children[1].textContent, 'Sin datos');
+    navigation.children[2].events.click();
+    assert.equal(detail.children[2].children[0].children[0].children[1].textContent, '0%');
+    assert.equal(detail.children[2].children[0].children[2].textContent, 'Aporta 0 de 25 puntos');
+    assert.equal(navigation.children[2].disabled, true);
+    navigation.children[0].events.click();
+    navigation.children[0].events.click();
+    assert.match(navigation.children[1].textContent, /1 de noviembre de 2026/);
     popup.events.keydown({ key: 'Escape', preventDefault() {} });
     assert.equal(popup.open, false);
     points[0].events.click();
@@ -89,8 +132,8 @@ test('readiness chart exposes every historical breakdown and leaves missing chec
     dateSelector.value = '2026-11-02';
     dateSelector.events.change();
     assert.equal(popup.open, true);
-    assert.match(popupHeader.children[0].textContent, /2026-11-02/);
-    assert.match(detail.children[1].children[0].textContent, /--/);
+    assert.match(navigation.children[1].textContent, /2 de noviembre de 2026/);
+    assert.equal(detail.children[2].children[0].children[0].children[1].textContent, 'Sin datos');
     readinessTrendChart(container, history, 'day', 'overall');
     assert.equal(container.children[0].children.filter(node => node.attributes.class === 'readiness-point').length, 3);
     readinessTrendChart(container, history, 'week', 'overall');

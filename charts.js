@@ -311,14 +311,16 @@ export function distribution(container, values, isPace, options = {}) {
   }
 }
 
-export function weeklyChart(container, weeks, label, { distance = false, format = number } = {}) {
+export function weeklyChart(container, weeks, label, { distance = false, format = number, stacked = false } = {}) {
   const values = weeks.flatMap(w => [w.value, w.rolling]).filter(v => v != null);
-  const svg = chart(container, `Weekly ${label} and trailing four-week mean`, !values.length);
+  const svg = chart(container, stacked
+    ? `${label} semanal: piscina y aguas abiertas apiladas, con media de cuatro semanas.`
+    : `${label} semanal con media móvil de cuatro semanas`, !values.length);
   if (!svg) return;
   const max = Math.max(...values);
   const min = distance ? 0 : Math.min(...values);
   const padding = (max - min || max || 1) * 0.15;
-  const { x, y } = axes(svg, -0.5, Math.max(0.5, weeks.length - 0.5), max + padding, 'Week starting Monday', label,
+  const { x, y } = axes(svg, -0.5, Math.max(0.5, weeks.length - 0.5), max + padding, 'Semana (desde el lunes)', label,
     value => weeks[Math.max(0, Math.min(weeks.length - 1, Math.round(value)))]?.date.slice(5) ?? '',
     format, distance ? 0 : Math.max(0, min - padding));
   const barWidth = Math.max(1, plotW / weeks.length * 0.7);
@@ -336,11 +338,32 @@ export function weeklyChart(container, weeks, label, { distance = false, format 
     for (const [index, week] of weeks.entries()) {
       const value = week[key];
       if (value == null) continue;
+      if (key === 'value' && distance && stacked) {
+        let cumulative = 0;
+        const segments = [['pool', 'Piscina', colors.pool], ['open_water', 'Aguas abiertas', colors.open_water], ['other', 'Sin clasificar', '#78879a']];
+        const description = segments.filter(([name]) => name !== 'other' || week.segments.other > 0)
+          .map(([name, text]) => `${text}: ${format(week.segments[name])}`).join(' · ');
+        for (const [name, text, fill] of segments) {
+          const amount = week.segments[name];
+          if (amount <= 0) continue;
+          const mark = element('rect', { x: x(index) - barWidth / 2, y: y(cumulative + amount),
+            width: barWidth, height: y(cumulative) - y(cumulative + amount), fill, class: `weekly-segment weekly-${name}` });
+          tooltip(mark, `${week.date}${week.partial ? ' (semana actual incompleta)' : ''} · Segmento: ${text} · ${description} · Total: ${format(value)} — ${label}`);
+          svg.append(mark);
+          cumulative += amount;
+        }
+        if (value === 0) {
+          const mark = element('rect', { x: x(index) - barWidth / 2, y: y(0) - 1, width: barWidth, height: 1, fill: colors.weekly, class: 'weekly-zero' });
+          tooltip(mark, `${week.date}${week.partial ? ' (semana actual incompleta)' : ''} · ${description} · Total: ${format(value)} — ${label}`);
+          svg.append(mark);
+        }
+        continue;
+      }
       const mark = key === 'value' && distance
         ? element('rect', { x: x(index) - barWidth / 2, y: Math.min(y(value), y(0) - 1),
           width: barWidth, height: Math.max(1, y(0) - y(value)), fill: color, rx: 2 })
         : element('circle', { cx: x(index), cy: y(value), r: key === 'value' ? 4 : 3, fill: color });
-      tooltip(mark, `${week.date}${week.partial ? ' (current, incomplete week)' : ''}: ${key === 'value' ? 'weekly' : '4-week mean'} ${format(value)} — ${label}`);
+      tooltip(mark, `${week.date}${week.partial ? ' (semana actual incompleta)' : ''}: ${key === 'value' ? 'semanal' : 'media de 4 semanas'} ${format(value)} — ${label}`);
       svg.append(mark);
     }
   }
@@ -555,6 +578,8 @@ export function readinessTrendChart(container, history, period = 'day', selected
   }
   const percent = value => Number.isFinite(value)
     ? `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)}%` : '--';
+  const pointsLabel = value => Number.isFinite(value)
+    ? new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value) : '--';
   const valueFor = point => {
     if (selected === 'overall') return point.score;
     const check = point.checks.find(item => item.id === selected);
@@ -589,6 +614,7 @@ export function readinessTrendChart(container, history, period = 'day', selected
   popupHeader.className = 'readiness-popup-header';
   const heading = document.createElement('h3');
   heading.id = 'readiness-popup-title';
+  heading.textContent = 'Desglose de preparación';
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'readiness-popup-close';
@@ -599,9 +625,20 @@ export function readinessTrendChart(container, history, period = 'day', selected
     if (event.key === 'Escape') { event.preventDefault(); popup.close(); }
   });
   popupHeader.append(heading, close);
+  const navigation = document.createElement('div');
+  navigation.className = 'readiness-popup-navigation';
+  const previousDate = document.createElement('button'), nextDate = document.createElement('button');
+  previousDate.type = nextDate.type = 'button';
+  previousDate.className = nextDate.className = 'secondary readiness-date-button';
+  previousDate.textContent = '←';
+  nextDate.textContent = '→';
+  previousDate.setAttribute('aria-label', 'Fecha anterior');
+  nextDate.setAttribute('aria-label', 'Fecha siguiente');
+  const currentDate = document.createElement('strong');
+  navigation.append(previousDate, currentDate, nextDate);
   const detail = document.createElement('div');
   detail.className = 'readiness-point-detail';
-  popup.append(popupHeader, detail);
+  popup.append(popupHeader, navigation, detail);
   const dateLabel = document.createElement('label');
   dateLabel.className = 'readiness-detail-date';
   dateLabel.textContent = 'Abrir detalle por fecha ';
@@ -618,20 +655,71 @@ export function readinessTrendChart(container, history, period = 'day', selected
   }
   dateLabel.append(dateSelector);
   const showDetail = point => {
-    heading.textContent = `Preparación · ${point.date}`;
-    const summary = document.createElement('p');
-    summary.textContent = `Índice ${percent(point.score)} · Cobertura ${percent(point.evidenceWeight)}`;
+    const index = points.indexOf(point);
+    currentDate.textContent = localDate(`${point.date}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+    dateSelector.value = point.date;
+    previousDate.disabled = index === 0;
+    nextDate.disabled = index === points.length - 1;
+    const summary = document.createElement('div');
+    summary.className = 'readiness-popup-summary';
+    for (const [label, value, note] of [
+      ['Índice', percent(point.score), 'sobre 100 puntos'],
+      ['Cobertura', percent(point.evidenceWeight), 'del índice con datos'],
+    ]) {
+      const metric = document.createElement('div');
+      const caption = document.createElement('span'), number = document.createElement('strong'), description = document.createElement('small');
+      caption.textContent = label;
+      number.textContent = value;
+      description.textContent = note;
+      metric.append(caption, number, description);
+      summary.append(metric);
+    }
+    const explanation = document.createElement('p');
+    explanation.className = 'readiness-popup-explanation';
+    explanation.textContent = 'El progreso determina los puntos aportados. Sin datos no suma; las cifras están redondeadas.';
     const list = document.createElement('ul');
+    list.className = 'readiness-breakdown';
     for (const check of point.checks) {
       const item = document.createElement('li');
+      item.className = 'readiness-breakdown-item';
+      if (check.id === selected) item.className += ' is-selected';
       const progress = check.available ? check.progress : null;
       const contribution = Number.isFinite(progress) ? progress * check.weight / 100 : null;
-      item.textContent = `${check.title}: ${percent(progress)} · aporta ${percent(contribution)} de ${percent(check.weight)} al índice`;
+      const top = document.createElement('div');
+      top.className = 'readiness-breakdown-heading';
+      const title = document.createElement('strong'), value = document.createElement('span');
+      title.textContent = check.title;
+      value.textContent = Number.isFinite(progress) ? percent(progress) : 'Sin datos';
+      top.append(title, value);
+      const track = document.createElement('div');
+      track.className = 'readiness-breakdown-track';
+      track.setAttribute('role', 'progressbar');
+      track.setAttribute('aria-label', `Progreso de ${check.title}`);
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      if (Number.isFinite(progress)) track.setAttribute('aria-valuenow', String(progress));
+      else track.setAttribute('aria-valuetext', 'Sin datos');
+      const fill = document.createElement('span');
+      fill.style.width = `${Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : 0}%`;
+      track.append(fill);
+      const contributionLabel = document.createElement('small');
+      contributionLabel.textContent = Number.isFinite(contribution)
+        ? `Aporta ${pointsLabel(contribution)} de ${pointsLabel(check.weight)} puntos`
+        : `Sin datos · hasta ${pointsLabel(check.weight)} puntos`;
+      item.append(top, track, contributionLabel);
       list.append(item);
     }
-    detail.replaceChildren(summary, list);
+    detail.replaceChildren(summary, explanation, list);
     if (!popup.open) popup.showModal();
   };
+  previousDate.addEventListener('click', () => {
+    const index = points.findIndex(point => point.date === dateSelector.value);
+    if (index > 0) showDetail(points[index - 1]);
+  });
+  nextDate.addEventListener('click', () => {
+    const index = points.findIndex(point => point.date === dateSelector.value);
+    if (index >= 0 && index < points.length - 1) showDetail(points[index + 1]);
+  });
   dateSelector.addEventListener('change', () => {
     const point = points.find(item => item.date === dateSelector.value);
     if (point) showDetail(point);

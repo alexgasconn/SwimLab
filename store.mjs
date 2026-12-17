@@ -49,6 +49,16 @@ export function openStore(path = defaultDatabase()) {
       distance_m REAL, speed_mps REAL, cadence REAL, temperature_c REAL,
       PRIMARY KEY(activity_id,sequence)
     );
+    CREATE TABLE IF NOT EXISTS health_blocks (
+      range_start TEXT NOT NULL, range_end TEXT NOT NULL, payload TEXT NOT NULL,
+      saved_at TEXT NOT NULL, PRIMARY KEY(range_start,range_end)
+    );
+    CREATE TABLE IF NOT EXISTS health_nights (
+      calendar_date TEXT PRIMARY KEY, payload TEXT NOT NULL, saved_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS health_weights (
+      calendar_date TEXT PRIMARY KEY, weight_kg REAL NOT NULL, source TEXT NOT NULL, saved_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS activities_date ON activities(local_start);
     CREATE VIEW IF NOT EXISTS swim_metrics AS SELECT *,
       100.0 * moving_time_s / NULLIF(distance_m,0) AS pace_s_per_100m,
@@ -71,6 +81,13 @@ export function openStore(path = defaultDatabase()) {
   };
   const metadata = key => db.prepare('SELECT value FROM metadata WHERE key=?').get(key)?.value ?? null;
   const setMetadata = (key, value) => db.prepare('INSERT INTO metadata VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value);
+  const assertHealthOwner = owner => {
+    if (!owner) return;
+    const fingerprint = createHash('sha256').update(String(owner)).digest('hex');
+    const existing = metadata('account');
+    if (existing && existing !== fingerprint) throw new Error('This database belongs to another Garmin account. Choose a separate GARMIN_DB_PATH.');
+    setMetadata('account', fingerprint);
+  };
   const columns = Object.values(fields);
   const upsert = db.prepare(`INSERT INTO activities (${columns.join(',')},raw_metrics,imported_at)
     VALUES (${Array(columns.length + 2).fill('?').join(',')})
@@ -141,6 +158,38 @@ export function openStore(path = defaultDatabase()) {
     },
     review(id, decision) {
       return db.prepare('UPDATE activities SET review=? WHERE id=?').run(decision, id).changes;
+    },
+    saveHealthBlock(block) {
+      return transaction(() => {
+        assertHealthOwner(block.owner);
+        db.prepare(`INSERT INTO health_blocks(range_start,range_end,payload,saved_at) VALUES(?,?,?,?)
+          ON CONFLICT(range_start,range_end) DO UPDATE SET payload=excluded.payload,saved_at=excluded.saved_at`)
+          .run(block.from, block.to, JSON.stringify(block), new Date().toISOString());
+      });
+    },
+    saveHealthNight(night) {
+      return transaction(() => {
+        assertHealthOwner(night.owner);
+        db.prepare(`INSERT INTO health_nights(calendar_date,payload,saved_at) VALUES(?,?,?)
+          ON CONFLICT(calendar_date) DO UPDATE SET payload=excluded.payload,saved_at=excluded.saved_at`)
+          .run(night.to, JSON.stringify(night), new Date().toISOString());
+      });
+    },
+    saveHealthWeights(rows) {
+      transaction(() => {
+        const insert = db.prepare(`INSERT INTO health_weights(calendar_date,weight_kg,source,saved_at) VALUES(?,?,?,?)
+          ON CONFLICT(calendar_date) DO UPDATE SET weight_kg=excluded.weight_kg,source=excluded.source,saved_at=excluded.saved_at`);
+        for (const row of rows) insert.run(row.date, row.value, row.source ?? 'google-sheets', new Date().toISOString());
+      });
+    },
+    healthData() {
+      return {
+        blocks: db.prepare('SELECT payload,saved_at FROM health_blocks ORDER BY range_start').all()
+          .map(row => ({ ...JSON.parse(row.payload), savedAt: row.saved_at })),
+        nights: db.prepare('SELECT payload,saved_at FROM health_nights ORDER BY calendar_date').all()
+          .map(row => ({ ...JSON.parse(row.payload), savedAt: row.saved_at })),
+        weights: db.prepare('SELECT calendar_date AS date,weight_kg AS value,source,saved_at AS savedAt FROM health_weights ORDER BY calendar_date').all(),
+      };
     },
     activityRecords(id) {
       const activity = db.prepare('SELECT records_status FROM activities WHERE id=?').get(id);

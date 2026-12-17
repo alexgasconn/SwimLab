@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { createApp } from './server.mjs';
-import { connectGarmin, normalizeActivities, extractFitMetrics, decodeFit } from './garmin.mjs';
+import { connectGarmin, connectGarminCached, invalidateGarminToken, normalizeActivities, extractFitMetrics, decodeFit } from './garmin.mjs';
 import { openStore } from './store.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -58,6 +58,29 @@ test('exchanges text token, paginates history, never places credentials in URLs'
   assert.ok(calls.every(call => !call.url.includes('fake-key') && !call.url.includes('test-token')));
   assert.equal(result.activities.length, 101);
   assert.equal(result.truncated, false);
+});
+
+test('cached Garmin connections reuse one token per key and invalidation forces a fresh exchange', async () => {
+  const cache = new Map();
+  let posts = 0;
+  const fetcher = async (url, options) => {
+    if (options.method === 'POST') { posts++; return new Response(`token-${posts}`, { headers: { 'content-type': 'text/plain' } }); }
+    return Response.json([]);
+  };
+  await connectGarminCached('key-a', fetcher, { cache });
+  await connectGarminCached('key-a', fetcher, { cache });
+  assert.equal(posts, 1, 'second call for the same key must reuse the cached token');
+  await connectGarminCached('key-b', fetcher, { cache });
+  assert.equal(posts, 2, 'a different key must exchange its own token');
+  invalidateGarminToken('key-a', cache);
+  await connectGarminCached('key-a', fetcher, { cache });
+  assert.equal(posts, 3, 'invalidating a key forces the next call to re-authenticate');
+  const expiredCache = new Map();
+  await connectGarminCached('key-c', fetcher, { cache: expiredCache });
+  assert.equal(posts, 4);
+  for (const [hash, entry] of expiredCache) expiredCache.set(hash, { ...entry, expiresAt: Date.now() - 1 });
+  await connectGarminCached('key-c', fetcher, { cache: expiredCache });
+  assert.equal(posts, 5, 'an expired cache entry is not reused');
 });
 
 test('marks capped scans as partial and rejects malformed or unauthorized responses', async () => {
@@ -223,6 +246,9 @@ test('local server serves the offline map and its decoder without an external ti
     assert.match(decoder.contentType, /text\/javascript/);
     assert.match((await get('/world-atlas-license.txt')).text, /Permission to use/);
     assert.equal((await get('/activity.js')).status, 200);
+    const calendar = await get('/calendar.js');
+    assert.equal(calendar.status, 200);
+    assert.match(calendar.contentType, /text\/javascript/);
     assert.match((await get('/health.html')).contentType, /text\/html/);
     assert.match((await get('/health.js')).contentType, /text\/javascript/);
     assert.equal((await get('/health-analytics.mjs')).status, 200);
@@ -273,6 +299,21 @@ test('local health endpoint respects origin checks and uses the configured local
     await once(server, 'close');
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('local storage persists Health blocks, night details and external weights', () => {
+  const store = openStore(':memory:');
+  try {
+    store.saveHealthBlock({ from: '2026-01-01', to: '2026-01-28', results: { sleep: { data: [], error: null } } });
+    store.saveHealthNight({ from: '2026-01-28', to: '2026-01-28', nightlyMinHr: 46, results: {} });
+    store.saveHealthWeights([{ date: '2026-01-28', value: 74.8, source: 'google-sheets' }]);
+    const saved = store.healthData();
+    assert.equal(saved.blocks.length, 1);
+    assert.equal(saved.nights[0].nightlyMinHr, 46);
+    assert.deepEqual(saved.weights.map(({ date, value, source }) => ({ date, value, source })), [
+      { date: '2026-01-28', value: 74.8, source: 'google-sheets' },
+    ]);
+  } finally { store.close(); }
 });
 
 test('HTTP rejects cross-origin writes, persists async sync, and reports FIT failure without false success', async () => {

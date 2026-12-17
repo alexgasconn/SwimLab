@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>SWIMLAB / Preparación Oceanman</title>
+  <title>GARMIN LAB / Swim</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/leaflet.css">
@@ -12,33 +12,38 @@
   <script defer src="/topojson-client.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body class="garmin-app swim-app">
   <main>
+    <div class="app-switcher">
+      <a class="app-brand" href="/">GARMIN<span>/LAB</span></a>
+      <nav aria-label="Áreas de análisis"><a href="/" aria-current="page">Swim</a><a href="/health.html">Health</a></nav>
+      <span class="storage-label">DATOS PERSONALES · ANALÍTICA PRIVADA</span>
+    </div>
     <header>
-      <div><p class="eyebrow">SWIMLAB / GARMIN CONNECT</p><h1>Control de preparación</h1><p class="subtitle">Tu carga, tu técnica y tu camino hacia Oceanman 14K, en una sola vista.</p></div>
-      <div class="header-actions"><a href="/health.html">Health →</a><span class="badge" id="source">NO DATA</span><button id="export-ai" class="secondary" disabled title="Download a private Markdown context to review before sharing with an AI">AI context .md</button><button id="export" class="secondary" disabled>Export CSV</button></div>
+      <div><p class="eyebrow">SWIMLAB · GARMIN CONNECT</p><h1>Control de preparación</h1><p class="subtitle">Tu carga, tu técnica y tu camino hacia Oceanman 14K.</p></div>
+      <div class="header-actions"><span class="badge" id="source">SIN DATOS</span><button type="button" id="submit" title="Actualizar natación, salud y peso con la clave guardada">Sincronizar</button><button id="export-ai" class="secondary" disabled title="Descarga un contexto privado en Markdown para revisarlo antes de compartirlo con una IA">Contexto IA</button><button id="export" class="secondary" disabled>Exportar CSV</button></div>
     </header>
-    <nav class="tabs" role="tablist" aria-label="Swim dashboard tabs">
-      <button id="overview-tab" role="tab" aria-selected="true" aria-controls="tab-overview" tabindex="0">Today</button>
-      <button id="oceanman-tab" role="tab" aria-selected="false" aria-controls="tab-oceanman" tabindex="-1">Oceanman 14K</button>
-      <button id="performance-tab" role="tab" aria-selected="false" aria-controls="tab-performance" tabindex="-1">Performance</button>
-      <button id="training-tab" role="tab" aria-selected="false" aria-controls="tab-training" tabindex="-1">Training patterns</button>
-      <button id="routes-tab" role="tab" aria-selected="false" aria-controls="tab-routes" tabindex="-1">Open-water routes</button>
-      <button id="records-tab" role="tab" aria-selected="false" aria-controls="tab-records" tabindex="-1">Personal bests</button>
-      <button id="logbook-tab" role="tab" aria-selected="false" aria-controls="tab-logbook" tabindex="-1">Swim logbook</button>
+    <nav class="tabs" role="tablist" aria-label="Secciones de natación">
+      <button id="overview-tab" role="tab" aria-selected="true" aria-controls="tab-overview" tabindex="0">Inicio</button>
+      <button id="performance-tab" role="tab" aria-selected="false" aria-controls="tab-performance" tabindex="-1">Evolución</button>
+      <button id="logbook-tab" role="tab" aria-selected="false" aria-controls="tab-logbook" tabindex="-1">Actividades</button>
+      <button id="records-tab" role="tab" aria-selected="false" aria-controls="tab-records" tabindex="-1">Récords</button>
+      <button id="oceanman-tab" role="tab" aria-selected="false" aria-controls="tab-oceanman" tabindex="-1">Objetivo</button>
+      <button id="training-tab" role="tab" aria-selected="false" aria-controls="tab-training" tabindex="-1" hidden>Patrones</button>
+      <button id="routes-tab" role="tab" aria-selected="false" aria-controls="tab-routes" tabindex="-1" hidden>Rutas</button>
     </nav>
     <details class="analytics-filters">
-      <summary>Analytics filters</summary>
-      <section class="filterbar" aria-label="Analytics filters">
-        <label>Timeframe<select id="period"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option><option value="all" selected>All saved history</option><option value="custom">Custom dates</option></select></label>
-        <label>Environment<select id="environment"><option value="all">Pool + open water</option><option value="pool">Pool only</option><option value="open_water">Open water only</option></select></label>
-        <label id="from-label" hidden>From<input type="date" id="from"></label><label id="to-label" hidden>To<input type="date" id="to"></label>
-        <label class="checkbox"><input type="checkbox" id="outliers"> Include excluded sessions</label>
-        <p class="hint">Oceanman uses full history and recent training windows, regardless of timeframe or environment.</p>
+      <summary>Filtros de análisis</summary>
+      <section class="filterbar" aria-label="Filtros de análisis">
+        <label>Periodo<select id="period"><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="365">Último año</option><option value="all" selected>Todo el historial</option><option value="custom">Fechas personalizadas</option></select></label>
+        <label>Entorno<select id="environment"><option value="all">Piscina + aguas abiertas</option><option value="pool">Solo piscina</option><option value="open_water">Solo aguas abiertas</option></select></label>
+        <label id="from-label" hidden>Desde<input type="date" id="from"></label><label id="to-label" hidden>Hasta<input type="date" id="to"></label>
+        <label class="checkbox"><input type="checkbox" id="outliers"> Incluir sesiones excluidas</label>
+        <p class="hint">El objetivo Oceanman ignora estos filtros.</p>
       </section>
     </details>
-    <p id="status" role="status" aria-live="polite">Loading saved data...</p>
-    <section id="activity-detail" aria-label="Detailed activity analysis" hidden></section>
+    <div id="sync"><p id="status" role="status" aria-live="polite">Cargando datos guardados…</p><progress id="progress" max="1" value="0" hidden aria-label="Progreso de sincronización"></progress></div>
+    <section id="activity-detail" aria-label="Análisis detallado de la actividad" hidden></section>
     <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="overview-tab">
     <section class="command-grid" aria-label="Estado de preparación">
       <article class="command-hero panel">
@@ -58,16 +63,10 @@
           <small id="overview-confidence">Sin datos evaluables</small>
         </div>
       </article>
-      <article class="priority-card panel">
-        <p class="eyebrow">PRIORIDAD ACTUAL</p>
-        <div class="priority-number" id="overview-priority-number">01</div>
-        <h2 id="overview-priority">Empieza con datos</h2>
-        <p id="overview-priority-note">Necesitas al menos una sesión guardada para obtener una recomendación basada en tu entrenamiento.</p>
-        <div class="priority-progress">
-          <span id="overview-priority-current">--</span>
-          <div class="progress-track"><span id="overview-priority-fill"></span></div>
-          <small id="overview-priority-target">Siguiente hito</small>
-        </div>
+      <article class="advice-card panel" aria-labelledby="advice-title">
+        <p class="eyebrow">CÓMO SUBIR TU ÍNDICE</p>
+        <h2 id="advice-title">Tres acciones con más impacto</h2>
+        <ol id="overview-advice" class="advice-list"></ol>
       </article>
     </section>
     <section class="signal-grid" aria-label="Métricas clave">
@@ -77,22 +76,22 @@
       <article class="signal-card"><span>Ritmo OW vs. corte</span><strong id="overview-pace">--</strong><small id="overview-pace-note">Últimos 90 días</small></article>
       <article class="signal-card"><span>Última sesión</span><strong id="overview-last">--</strong><small id="overview-last-note">Distancia y fecha</small></article>
     </section>
-    <details class="connection panel" id="connection" open>
-      <summary>Connect &amp; sync <span>Garmin Personal API</span></summary>
-      <form id="connect">
-        <label for="key" id="key-label">Personal API key</label>
-        <div class="controls"><input id="key" type="password" placeholder="API key (optional if saved locally)" autocomplete="off"><button id="submit">Sync Garmin + FIT</button><button type="button" id="demo" class="secondary">Explore demo</button><button type="button" id="cached" class="secondary">Load saved data</button></div>
-      </form>
-      <p class="hint" id="connection-note">Leave the key blank to use the optional local .garmin-api-key file. This file is unencrypted and ignored by Git. Activity metrics, pool lengths and available GPS points are saved in local SQLite; FIT imports are cached and failed imports retry.</p>
-      <progress id="progress" max="1" value="0" hidden aria-label="FIT import progress"></progress>
-    </details>
-    <p class="hint">Sessions shorter than 500 m are hidden throughout the dashboard, not deleted from storage.</p>
-    <p id="coverage" class="hint">No activities loaded.</p>
-    <section class="cards" aria-label="Training summary">
-      <article><span>Total distance</span><strong id="distance">--</strong><small id="distance-note">kilometres</small></article>
-      <article><span>Moving time</span><strong id="duration">--</strong><small id="moving-note">actual time swimming</small></article>
-      <article><span>Moving pace</span><strong id="pace">--</strong><small>min:sec / 100 m, distance-weighted</small></article>
-      <article><span>Sessions</span><strong id="count">--</strong><small id="count-note">in this view</small></article>
+    <article class="panel">
+      <div class="panel-heading"><div><h2>Últimas cuatro semanas</h2><p class="chart-note">Distancia semanal por entorno. La semana actual está incompleta.</p></div><button type="button" class="secondary" data-go-tab="performance-tab">Ver evolución</button></div>
+      <div id="overview-weekly" class="chart"></div>
+      <div class="weekly-legend" aria-label="Leyenda de las últimas cuatro semanas">
+        <span><i class="weekly-pool"></i>Piscina</span><span><i class="weekly-open-water"></i>Aguas abiertas</span><span><i class="weekly-average"></i>Media de 4 semanas</span>
+      </div>
+    </article>
+    <details class="panel">
+    <summary>Más datos y herramientas</summary>
+    <div class="controls"><button type="button" id="demo" class="secondary">Explorar demo</button><button type="button" id="cached" class="secondary">Cargar datos guardados</button></div>
+    <p id="coverage" class="hint">Sin actividades cargadas.</p>
+    <section class="cards" aria-label="Resumen de entrenamiento">
+      <article><span>Distancia total</span><strong id="distance">--</strong><small id="distance-note">kilómetros</small></article>
+      <article><span>Tiempo en movimiento</span><strong id="duration">--</strong><small id="moving-note">tiempo real nadando</small></article>
+      <article><span>Ritmo en movimiento</span><strong id="pace">--</strong><small>min:s / 100 m, ponderado por distancia</small></article>
+      <article><span>Sesiones</span><strong id="count">--</strong><small id="count-note">en esta vista</small></article>
     </section>
     <article class="panel stroke-overview">
     <div class="panel-heading"><div><p class="eyebrow">MIX DE ESTILOS</p><h2>Composición técnica del trabajo</h2></div><span>SESIONES DE PISCINA FILTRADAS</span></div>
@@ -100,57 +99,73 @@
       <div id="stroke-bar" class="stroke-bar" role="img"></div>
       <div id="stroke-mix" class="stroke-mix"></div>
     </article>
+    </details>
     </section>
     <section id="tab-performance" class="tab-panel" role="tabpanel" aria-labelledby="performance-tab" hidden>
       <div id="performance">
-      <div class="section-heading"><div><p class="eyebrow">01 / PERFORMANCE</p><h2>Rendimiento por distancia y sesión</h2></div><span class="legend"><i class="teal"></i>Pool <i class="violet"></i>Open water</span></div>
+      <div class="section-heading"><div><p class="eyebrow">EVOLUCIÓN</p><h2>Tu entrenamiento en el tiempo</h2></div><button type="button" class="secondary" data-go-tab="training-tab">Ver patrones de entrenamiento</button></div>
       <article class="panel">
-        <div class="panel-heading"><h3>Personal best pace by distance</h3>
-          <label>Category <select id="record-pace-group">
-            <option value="freestyle">Freestyle</option><option value="breaststroke">Breaststroke</option>
-            <option value="backstroke">Backstroke</option><option value="butterfly">Butterfly</option>
-            <option value="im">Individual medley</option><option value="open_water">Open water</option>
+        <div class="panel-heading"><h3>Evolución semanal</h3>
+          <div class="controls">
+            <label>Métrica <select id="weekly-metric">
+              <option value="distance">Distancia</option><option value="sessions">Sesiones</option><option value="pace">Ritmo</option>
+              <option value="heartRate">Frecuencia cardiaca</option><option value="dps">DPS</option><option value="spl">SPL</option>
+              <option value="swolf">SWOLF</option><option value="tpl">TPL</option>
+              <option value="efficiency">Swim index</option><option value="spm">SPM</option><option value="tempo">Tempo</option>
+            </select></label>
+            <label id="weekly-environment-label" hidden>Entorno <select id="weekly-environment"><option value="pool">Piscina</option><option value="open_water">Aguas abiertas</option></select></label>
+            <label>Periodo <select id="weekly-period"><option value="4">4 semanas</option><option value="12" selected>12 semanas</option><option value="52">52 semanas</option><option value="all">Todo el periodo filtrado</option></select></label>
+          </div>
+        </div>
+        <p id="weekly-method" class="chart-note"></p><div id="weekly" class="chart"></div>
+        <div id="weekly-legend" class="weekly-legend" aria-label="Leyenda de evolución semanal">
+          <span><i class="weekly-pool"></i>Piscina</span><span><i class="weekly-open-water"></i>Aguas abiertas</span>
+          <span id="weekly-other-legend" hidden><i class="weekly-other"></i>Sin clasificar</span><span><i class="weekly-average"></i>Media de 4 semanas</span>
+        </div>
+      </article>
+      <div class="chart-grid performance-featured">
+      <article class="panel">
+        <div class="panel-heading"><h3>Ritmo de récord por distancia</h3>
+          <label>Categoría <select id="record-pace-group">
+            <option value="freestyle">Crol</option><option value="breaststroke">Braza</option>
+            <option value="backstroke">Espalda</option><option value="butterfly">Mariposa</option>
+            <option value="im">Estilos</option><option value="open_water">Aguas abiertas</option>
           </select></label>
         </div>
-        <p class="chart-note">Pace of the fastest-time effort at each target distance, not necessarily the fastest pace in open water. Lower is faster. Distances are equally spaced; labels without points have no qualifying effort.</p>
+        <p class="chart-note">Ritmo del esfuerzo con mejor tiempo en cada distancia. Menor es más rápido; en aguas abiertas no siempre coincide con el ritmo más rápido. Sin punto, no hay marca válida.</p>
         <div id="record-pace-chart" class="chart record-pace-chart"></div>
       </article>
+      <article class="panel"><div class="panel-heading"><h3>Ritmo frente a distancia</h3><span>CADA PUNTO ES UNA SESIÓN</span></div><p class="chart-note">Piscina y aguas abiertas. Menor ritmo significa mayor velocidad; selecciona un punto para analizar la sesión.</p><div id="scatter" class="chart"></div>
+        <div class="weekly-legend" aria-label="Leyenda de ritmo frente a distancia"><span><i class="weekly-pool"></i>Piscina</span><span><i class="weekly-open-water"></i>Aguas abiertas</span></div>
+      </article>
+      </div>
+      <details class="panel">
+      <summary>Más análisis y gráficas</summary>
       <article class="panel correlation-panel">
         <div class="panel-heading"><div><p class="eyebrow">ANÁLISIS CRUZADO</p><h3>Qué métricas se mueven juntas</h3></div><span>PEARSON · N ≥ 5</span></div>
         <p class="chart-note">Métricas clave de sesión, sin duplicar relaciones simétricas. Verde = positiva; violeta = negativa. Usa datos filtrados y pares medidos. Algunas métricas comparten fórmulas; correlación no implica causalidad.</p>
         <div id="performance-correlation-matrix" class="correlation-matrix"></div>
       </article>
       <div class="chart-grid">
-        <article class="panel"><div class="panel-heading"><h3>Pace vs distance</h3><span>SESSION SCATTER</span></div><p class="chart-note">Each dot is a session. Lower pace = faster swimming.</p><div id="scatter" class="chart"></div></article>
-        <article class="panel">
-          <div class="panel-heading"><h3>Weekly swim trends</h3>
-            <label>Metric <select id="weekly-metric">
-              <option value="distance">Distance</option><option value="pace">Pace</option>
-              <option value="dps">DPS</option><option value="spl">SPL</option>
-              <option value="swolf">SWOLF</option><option value="tpl">TPL</option>
-              <option value="efficiency">Efficiency</option><option value="spm">SPM</option><option value="tempo">Tempo</option>
-            </select></label>
-          </div>
-          <p class="chart-note"><i class="legend-line"></i>Trailing 4-week mean. Weeks start on Monday; the current week is incomplete.</p>
-          <p id="weekly-method" class="chart-note"></p><div id="weekly" class="chart"></div>
-        </article>
-        <article class="panel"><div class="panel-heading"><h3>Distance distribution</h3><span>SESSION SIZE</span></div><div id="distance-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Pace distribution</h3><span>SWIMMING SPEED</span></div><div id="pace-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>SWOLF over time</h3><span>SESSION AVERAGE</span></div><p class="chart-note">Lower can be more efficient, but compare similar pool lengths and session types.</p><div id="swolf-chart" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Pace over time</h3><span>5-SESSION MEAN</span></div><p class="chart-note">Session pace plus a five-session rolling mean. Lower is faster.</p><div id="pace-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Swim index over time</h3><span>EFFICIENCY</span></div><p class="chart-note">Speed × distance per stroke. Higher indicates more speed per stroke input.</p><div id="efficiency-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>DPS over time</h3><span>POOL TECHNIQUE</span></div><p class="chart-note">Metres per recorded stroke; compare similar sessions and pool lengths.</p><div id="dps-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Heart rate over time</h3><span>SESSION AVERAGE</span></div><p class="chart-note">Session average HR. It is not normalized by effort or used as a health grade.</p><div id="hr-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Moving-time distribution</h3><span>SESSION DURATION</span></div><p class="chart-note">Actual moving minutes, excluding recorded pauses.</p><div id="duration-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Moving ratio distribution</h3><span>CONTINUITY</span></div><p class="chart-note">Moving time / elapsed time. A mix of intervals and rests can lower the ratio.</p><div id="moving-ratio-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Temperature by session</h3><span>RECORDED SENSOR</span></div><p class="chart-note">Only sessions with a recorded average temperature are plotted.</p><div id="temperature-trend" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Distribución de distancias</h3><span>TAMAÑO DE SESIÓN</span></div><div id="distance-hist" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Distribución de ritmos</h3><span>VELOCIDAD</span></div><div id="pace-hist" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>SWOLF en el tiempo</h3><span>MEDIA POR SESIÓN</span></div><p class="chart-note">Menor suele ser más eficiente; compara piscinas y tipos de sesión similares.</p><div id="swolf-chart" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Ritmo en el tiempo</h3><span>MEDIA DE 5 SESIONES</span></div><p class="chart-note">Ritmo por sesión y media móvil de cinco. Menor es más rápido.</p><div id="pace-trend" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Swim index en el tiempo</h3><span>EFICIENCIA</span></div><p class="chart-note">Velocidad × distancia por brazada. Mayor indica más velocidad por brazada.</p><div id="efficiency-trend" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>DPS en el tiempo</h3><span>TÉCNICA EN PISCINA</span></div><p class="chart-note">Metros por brazada registrada; compara sesiones y piscinas similares.</p><div id="dps-trend" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Frecuencia cardiaca en el tiempo</h3><span>MEDIA POR SESIÓN</span></div><p class="chart-note">Media de la sesión; no se normaliza por esfuerzo ni es una nota de salud.</p><div id="hr-trend" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Distribución del tiempo en movimiento</h3><span>DURACIÓN</span></div><p class="chart-note">Minutos reales en movimiento, sin pausas.</p><div id="duration-hist" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Distribución del ratio en movimiento</h3><span>CONTINUIDAD</span></div><p class="chart-note">Tiempo en movimiento / tiempo total. Series con descansos reducen el ratio.</p><div id="moving-ratio-hist" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Temperatura por sesión</h3><span>SENSOR</span></div><p class="chart-note">Solo sesiones con temperatura media registrada.</p><div id="temperature-trend" class="chart"></div></article>
       </div>
+      </details>
       </div>
     </section>
-    <section id="tab-training" class="tab-panel" role="tabpanel" aria-labelledby="training-tab" hidden>
+    <section id="tab-training" class="tab-panel" role="tabpanel" aria-labelledby="performance-tab" hidden>
       <div id="patterns">
-      <div class="section-heading"><div><p class="eyebrow">02 / TRAINING PATTERNS</p><h2>Hábitos y distribución del entrenamiento</h2></div></div>
-      <article class="panel"><div class="panel-heading"><h3>Weekday x hour</h3><span>LOCAL SESSION START TIME</span></div><p class="chart-note">One count per session start, not time spent swimming. Brighter cells = more sessions.</p><div id="heatmap" class="heatmap"></div></article>
+      <button type="button" class="secondary" data-go-tab="performance-tab">← Volver a evolución</button>
+      <div class="section-heading"><div><p class="eyebrow">PATRONES</p><h2>Hábitos y distribución del entrenamiento</h2></div></div>
+      <article class="panel"><div class="panel-heading"><h3>Día de la semana × hora</h3><span>HORA LOCAL DE INICIO</span></div><p class="chart-note">Una cuenta por inicio de sesión. Más intenso = más sesiones.</p><div id="heatmap" class="heatmap"></div></article>
       <div class="section-heading"><div><p class="eyebrow">HÁBITOS</p><h2>Cuándo y cuánto entrenas</h2></div></div>
       <div class="chart-grid training-chart-grid">
         <article class="panel"><div class="panel-heading"><h3>Sesiones por día</h3><span>FRECUENCIA</span></div><div id="weekday-sessions-chart" class="chart"></div></article>
@@ -160,18 +175,19 @@
         <article class="panel"><div class="panel-heading"><h3>Evolución mensual</h3><span>DISTANCIA</span></div><div id="month-distance-chart" class="chart"></div></article>
         <article class="panel"><div class="panel-heading"><h3>Sesiones mensuales</h3><span>FRECUENCIA</span></div><div id="month-sessions-chart" class="chart"></div></article>
         <article class="panel"><div class="panel-heading"><h3>Mezcla piscina / OW</h3><span>KM</span></div><div id="environment-distance-chart" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Volumen por piscina</h3><span>POOL LENGTH</span></div><div id="pool-length-chart" class="chart"></div></article>
+        <article class="panel"><div class="panel-heading"><h3>Volumen por piscina</h3><span>LONGITUD</span></div><div id="pool-length-chart" class="chart"></div></article>
       </div>
-      <div class="section-heading"><div><p class="eyebrow">POOL / OPEN WATER</p><h2>Training by environment</h2></div></div>
-      <p class="hint">Averages use available sessions; pace is weighted by distance. Pool-length metrics are not applicable to open water. Missing data is shown as --.</p>
+      <div class="section-heading"><div><p class="eyebrow">PISCINA / AGUAS ABIERTAS</p><h2>Entrenamiento por entorno</h2></div></div>
+      <p class="hint">Medias con las sesiones disponibles; el ritmo se pondera por distancia. Sin dato = --.</p>
       <div id="environment-summary" class="summary-grid"></div>
-      <div class="section-heading"><div><p class="eyebrow">FREESTYLE / BREASTSTROKE / BACKSTROKE / BUTTERFLY</p><h2>Metrics by stroke</h2></div></div>
-      <p class="hint">Uses only classified active FIT lengths from the current dashboard filters, separated by pool length. Distance, active time and pace use lengths with valid distance and duration; coverage is shown. Stroke-derived metrics require a recorded count on every timed length. Rates use totals, not averages of length rates; tempo = 60 / SPM, without assumed doubling. Rests and unrecorded gaps are excluded. HR and temperature are not recorded per style and are not borrowed from session averages. -- means unavailable.</p>
+      <div class="section-heading"><div><p class="eyebrow">CROL · BRAZA · ESPALDA · MARIPOSA</p><h2>Métricas por estilo</h2></div></div>
+      <p class="hint">Solo largos FIT activos clasificados, separados por longitud de piscina. Los descansos y huecos sin registro no cuentan; -- indica dato no disponible.</p>
       <div id="stroke-summary"></div>
       </div>
     </section>
-    <section id="tab-routes" class="tab-panel" role="tabpanel" aria-labelledby="routes-tab" hidden>
-      <div class="section-heading"><div><p class="eyebrow">04 / OPEN WATER</p><h2>Rutas y resistencia en aguas abiertas</h2></div><span class="badge">GPS / FIT</span></div>
+    <section id="tab-routes" class="tab-panel" role="tabpanel" aria-labelledby="logbook-tab" hidden>
+      <button type="button" class="secondary" data-go-tab="logbook-tab">← Volver a actividades</button>
+      <div class="section-heading"><div><p class="eyebrow">AGUAS ABIERTAS</p><h2>Rutas y resistencia en aguas abiertas</h2></div><span class="badge">GPS · FIT</span></div>
       <p class="hint">OpenStreetMap muestra todas las rutas guardadas, con zoom y desplazamiento. Esta vista usa todo el historial OW, sin filtros de fecha o entorno; respeta la exclusión de sesiones. Las teselas revelan al proveedor la zona visible y tu IP, no la ruta GPS ni tus métricas.</p>
       <p id="route-count" class="hint"></p>
       <article class="panel route-panel"><div id="route-map" class="route-map"></div></article>
@@ -197,26 +213,35 @@
       </article>
     </section>
     <section id="tab-records" class="tab-panel" role="tabpanel" aria-labelledby="records-tab" hidden>
-      <div class="section-heading"><div><p class="eyebrow">05 / PERSONAL BESTS</p><h2>Récords medidos, no estimaciones</h2></div>
-        <div class="record-controls"><label>Top<select id="record-limit"><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></label></div>
+      <div class="records-hero panel">
+        <div><p class="eyebrow">TUS MEJORES MARCAS</p><h2>Personal bests</h2>
+          <p>Explora tus mejores esfuerzos por distancia y sigue cómo evolucionan.</p></div>
+        <div id="record-overview" class="record-overview" aria-live="polite"></div>
       </div>
-      <div class="records-heading"><div><p class="eyebrow">EXPLORE YOUR EFFORTS</p><h2>Choose your category.</h2></div></div>
-      <div id="record-groups" class="record-groups" aria-label="Filter records by category">
-        <button type="button" data-record-group="freestyle" aria-pressed="true">Freestyle</button>
-        <button type="button" data-record-group="breaststroke" aria-pressed="false">Breaststroke</button>
-        <button type="button" data-record-group="backstroke" aria-pressed="false">Backstroke</button>
-        <button type="button" data-record-group="butterfly" aria-pressed="false">Butterfly</button>
-        <button type="button" data-record-group="im" aria-pressed="false">Individual medley</button>
-        <button type="button" data-record-group="open_water" aria-pressed="false">Open water</button>
+      <div class="records-toolbar">
+        <div><h3>Elige una categoría</h3><p class="hint">Se aplican los filtros generales del panel.</p></div>
+        <div class="record-controls">
+          <label class="record-empty-filter"><input id="record-show-empty" type="checkbox"> Mostrar distancias sin marca</label>
+          <label>Resultados por distancia<select id="record-limit"><option value="3">Top 3</option><option value="5">Top 5</option><option value="10">Top 10</option></select></label>
+        </div>
       </div>
-      <p class="hint" id="record-method"></p>
+      <div id="record-groups" class="record-groups" aria-label="Filtrar récords por categoría">
+        <button type="button" data-record-group="freestyle" aria-pressed="true">Crol</button>
+        <button type="button" data-record-group="breaststroke" aria-pressed="false">Braza</button>
+        <button type="button" data-record-group="backstroke" aria-pressed="false">Espalda</button>
+        <button type="button" data-record-group="butterfly" aria-pressed="false">Mariposa</button>
+        <button type="button" data-record-group="im" aria-pressed="false">Estilos</button>
+        <button type="button" data-record-group="open_water" aria-pressed="false">Aguas abiertas</button>
+      </div>
+      <details class="record-method"><summary>Cómo se calculan estas marcas</summary><p class="hint" id="record-method"></p></details>
       <div id="record-cards"></div>
     </section>
     <section id="tab-logbook" class="tab-panel" role="tabpanel" aria-labelledby="logbook-tab" hidden>
-      <div class="section-heading"><div><p class="eyebrow">04 / SWIM LOGBOOK</p><h2>Consulta y compara tus sesiones</h2></div><span id="table-count" class="badge">0 SESSIONS</span></div>
-      <p class="hint">Busca por nombre o fecha, filtra el tipo de sesión y ordena cualquier métrica. Los filtros locales también afectan al CSV; los colores son comparaciones relativas, no notas absolutas.</p>
+      <button type="button" class="secondary" data-go-tab="routes-tab">Ver rutas de aguas abiertas</button>
+      <div class="section-heading"><div><p class="eyebrow">ACTIVIDADES</p><h2>Consulta y compara tus sesiones</h2></div><span id="table-count" class="badge">0 sesiones</span></div>
+      <p class="hint">Busca, filtra y ordena tus sesiones. Los filtros también afectan al CSV.</p>
       <div id="logbook-summary" class="logbook-summary" aria-label="Resumen del logbook filtrado"></div>
-      <div class="logbook-filters panel" aria-label="Logbook filters">
+      <div class="logbook-filters panel" aria-label="Filtros de actividades">
         <label class="logbook-search">Buscar<input id="logbook-search" type="search" placeholder="Nombre, fecha o ID" autocomplete="off"></label>
         <label>Distancia mínima (m)<input id="distance-min" type="number" min="0" step="any" placeholder="Sin mínimo"></label>
         <label>Distancia máxima (m)<input id="distance-max" type="number" min="0" step="any" placeholder="Sin máximo"></label>
@@ -227,14 +252,16 @@
         <button type="button" class="secondary" id="clear-logbook">Limpiar filtros</button>
       </div>
       <p id="logbook-filter-error" class="filter-error" role="status" aria-live="polite"></p>
-      <p class="hint">Haz clic en una cabecera para ordenar. La fecha abre el análisis completo de la sesión. En móvil verás tarjetas optimizadas; el CSV sigue incluyendo todos los resultados filtrados.</p>
+      <section id="activity-calendar" class="panel activity-calendar" aria-label="Calendario de actividades">
+        <h2>Calendario de actividades</h2>
+      </section>
+      <p class="hint">Pulsa una cabecera para ordenar; la fecha abre el análisis completo de la sesión.</p>
       <div class="panel logbook-display">
-        <fieldset id="logbook-groups"><legend>Column groups</legend></fieldset>
-        <label class="logbook-color-toggle"><input id="logbook-colors" type="checkbox" aria-describedby="logbook-color-help"> Conditional colors</label>
-        <p class="hint">Date stays visible: click it to open the activity. Display options do not change CSV or AI exports. Options remain active until you reload this page.</p>
-        <p id="logbook-color-help" class="hint">Green = favorable, yellow = middle, red = unfavorable for the selected target, relative to each column's filtered minimum and maximum (three equal ranges). This is not an absolute performance or health grade. Compare similar styles, pool lengths and workouts. Missing or identical values stay uncolored.</p>
-        <details><summary>Color targets by metric</summary>
-          <p class="hint">Defaults favor more distance, moving ratio, DPS, LPM and SPM, and less pace time, SPL, TPL, tempo and SWOLF. Average temperature favors lower values, as selected; stroke percentages favor more presence, not better technique. Counts and heart rate have no default target. SPM, tempo and temperature have no universal ideal: adjust these targets to your workout. These are configurable comparisons, not training or health prescriptions.</p>
+        <fieldset id="logbook-groups"><legend>Columnas</legend></fieldset>
+        <label class="logbook-color-toggle"><input id="logbook-colors" type="checkbox" aria-describedby="logbook-color-help"> Colores condicionales</label>
+        <p id="logbook-color-help" class="hint">Verde = favorable, amarillo = intermedio, rojo = desfavorable respecto al rango filtrado de cada columna. Es una comparación relativa, no una nota absoluta.</p>
+        <details><summary>Objetivo de color por métrica</summary>
+          <p class="hint">Por defecto se favorece más distancia, ratio, DPS, LPM y SPM, y menos ritmo, SPL, TPL, tempo y SWOLF. SPM, tempo y temperatura no tienen un ideal universal: ajústalos a tu entrenamiento.</p>
           <div id="logbook-color-targets"></div>
         </details>
       </div>
@@ -245,42 +272,35 @@
         <span id="logbook-page-info">Página 1 de 1</span>
         <button type="button" class="secondary" id="logbook-next">Siguiente</button>
       </nav>
-      <details class="panel review-panel"><summary>Data quality &amp; exclusions <span id="quality-count"></span></summary><p class="hint">Conservative physical limits and robust pace deviations flag sessions, not delete them. Unusual does not mean wrong: technique drills and long rests may be legitimate. Include / exclude decisions are saved locally. Invalid FIT lengths never qualify for records.</p><div id="quality"></div></details>
-      <details class="panel review-panel"><summary>Import coverage &amp; warnings <span id="import-count"></span></summary><div id="import-warnings" class="hint"></div></details>
+      <details class="panel review-panel"><summary>Calidad de datos y exclusiones <span id="quality-count"></span></summary><p class="hint">Los límites físicos y las desviaciones de ritmo marcan sesiones, no las borran. Inusual no significa erróneo. Las decisiones se guardan en local y los largos FIT inválidos nunca cuentan para récords.</p><div id="quality"></div></details>
+      <details class="panel review-panel"><summary>Cobertura de importación y avisos <span id="import-count"></span></summary><div id="import-warnings" class="hint"></div></details>
     </section>
     <section id="tab-oceanman" class="tab-panel" role="tabpanel" aria-labelledby="oceanman-tab" hidden>
       <div class="oceanman-hero panel">
         <div><p class="eyebrow">OBJETIVO / 13 JUN 2027</p><h2>OCEANMAN · Lago d'Orta 14K</h2>
-          <p>14 km en 6 horas. El diagnóstico combina distancia, volumen, continuidad, constancia, especificidad OW y estabilidad técnica.</p>
+          <p>Tu preparación para nadar 14 km en 6 horas.</p>
           <div class="race-facts"><span><b id="oceanman-days">--</b> días restantes</span><span>Ritmo de corte <b id="oceanman-cutoff-pace">2:34 /100 m</b></span></div></div>
-        <div class="readiness-total"><span>PREPARACIÓN</span><strong id="readiness-score">--</strong>
-          <small id="readiness-passed">0 de 8 checks superados</small><small id="readiness-coverage"></small></div>
+        <div class="readiness-total"><span>ÍNDICE DE PREPARACIÓN</span><strong id="readiness-score">--</strong>
+          <small id="readiness-passed">0 de 8 indicadores superados</small><small id="readiness-coverage"></small>
+          <label class="readiness-window-label">Periodo del índice
+            <select id="readiness-window" aria-describedby="readiness-window-note">
+              <option value="28">Últimos 28 días · 4 semanas</option>
+              <option value="56" selected>Últimos 56 días · 8 semanas</option>
+              <option value="90">Últimos 90 días</option>
+              <option value="180">Últimos 180 días</option>
+            </select>
+          </label>
+          <small id="readiness-window-note">También se aplica a los indicadores y su evolución.</small>
+        </div>
       </div>
-      <div class="oceanman-model-controls panel">
-        <label>Vigencia de los checks
-          <select id="readiness-window" aria-describedby="readiness-window-note">
-            <option value="28">Últimos 28 días · 4 semanas</option>
-            <option value="56" selected>Últimos 56 días · 8 semanas</option>
-            <option value="90">Últimos 90 días</option>
-            <option value="180">Últimos 180 días</option>
-          </select>
-        </label>
-        <p id="readiness-window-note">Todas las evidencias se recalculan dentro de esta ventana; una gran tirada antigua queda fuera.</p>
-      </div>
-      <p class="hint">Se analiza todo el historial guardado sólo para recalcular el horizonte elegido, respetando sesiones excluidas. No es una predicción ni consejo médico.</p>
-      <div class="focus-strip panel">
-        <div><p class="eyebrow">SIGUIENTE DECISIÓN</p><h3 id="oceanman-focus-title">Falta evidencia de entrenamiento</h3></div>
-        <p id="oceanman-focus-note">Sincroniza Garmin para priorizar el siguiente hito.</p>
-      </div>
+      <section class="advice-strip panel" aria-labelledby="oceanman-advice-title">
+        <div><p class="eyebrow">CÓMO SUBIR TU ÍNDICE</p><h2 id="oceanman-advice-title">Tres acciones con más impacto</h2></div>
+        <ol id="oceanman-advice" class="advice-list"></ol>
+      </section>
       <div id="oceanman-signals" class="signal-grid oceanman-signals" aria-label="Señales Oceanman"></div>
       <div class="oceanman-section">
-        <div class="section-heading"><div><p class="eyebrow">CARGA RECIENTE</p><h2>Volumen acumulado</h2></div></div>
-        <p class="hint">Ventanas de carga para detectar acumulación, falta de base o picos antes de revisar el plan semanal.</p>
-        <div id="rolling-windows" class="rolling-grid"></div>
-      </div>
-      <div class="oceanman-section">
-        <div class="section-heading"><div><p class="eyebrow">PREPARACIÓN / CHECKS</p><h2>Checks Oceanman 14K</h2></div></div>
-        <p class="hint">El índice no redistribuye pesos cuando faltan datos. Abre “Por qué y cómo se mide” en cada check para ver el criterio.</p>
+        <div class="section-heading"><div><p class="eyebrow">TU PREPARACIÓN</p><h2>Indicadores</h2></div></div>
+        <p class="hint">El peso indica cuánto aporta cada indicador al índice. Los datos ausentes no suman puntos.</p>
         <div class="check-filters" aria-label="Filtrar checks">
           <button type="button" data-check-filter="all" aria-pressed="true">Todos (8)</button>
           <button type="button" data-check-filter="completed" aria-pressed="false">Superados (0)</button>
@@ -300,8 +320,12 @@
         <label for="readiness-trend-check">Mostrar evolución de
           <select id="readiness-trend-check"><option value="overall">Índice general</option></select>
         </label>
-        <p class="hint">Selecciona un punto para ver el progreso de cada check y su aportación al índice. El modelo se recalcula en cada fecha sin usar sesiones posteriores; las referencias no son niveles clínicos.</p>
+        <p class="hint">Selecciona una fecha para ver el desglose de cada indicador.</p>
         <article class="panel trend-panel"><div id="readiness-trend" class="readiness-trend"></div></article>
+      </div>
+      <div class="oceanman-section">
+        <div class="section-heading"><div><p class="eyebrow">CARGA RECIENTE</p><h2>Volumen acumulado</h2></div></div>
+        <div id="rolling-windows" class="rolling-grid"></div>
       </div>
       <div class="oceanman-section">
         <div class="section-heading"><div><p class="eyebrow">PLAN / 35 SEMANAS</p><h2>Objetivo y volumen real</h2></div>
@@ -331,7 +355,7 @@
         </details>
       </div>
     </section>
-    <footer id="privacy-note">SWIMLAB / Independent personal dashboard, not affiliated with Garmin. Local, unencrypted health and optional GPS route data: protect this computer and its backups. Never expose this server to the Internet.</footer>
+    <footer id="privacy-note">SwimLab · panel personal independiente, sin relación con Garmin. Los datos de salud y GPS se guardan sin cifrar en este equipo: protege el equipo y sus copias de seguridad, y no expongas el servidor a Internet.</footer>
   </main>
 </body>
 </html>

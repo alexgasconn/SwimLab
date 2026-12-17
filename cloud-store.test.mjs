@@ -66,3 +66,28 @@ test('cloud data endpoint validates detail IDs and distinguishes missing activit
   assert.equal((await invoke('999')).status, 404);
   assert.deepEqual(await invoke('42'), { status: 200, data: { records: [], recordsStatus: 'unavailable' } });
 });
+
+test('cloud storage persists health blocks, nights and external weight', async () => {
+  const db = new PGlite();
+  const originalPool = pg.Pool;
+  pg.Pool = class {
+    async connect() {
+      return { query: (sql, params) => sql.includes('pg_advisory_xact_lock')
+        ? Promise.resolve({ rows: [] }) : db.query(sql, params), release() {} };
+    }
+    end() { return db.close(); }
+  };
+  const store = createCloudStore('test');
+  pg.Pool = originalPool;
+  try {
+    await store.saveHealthBlock({ from: '2026-01-01', to: '2026-01-28', results: {} });
+    await store.saveHealthNight({ from: '2026-01-28', to: '2026-01-28', nightlyMinHr: 46, results: {} });
+    await store.saveHealthWeights([{ date: '2026-01-28', value: 74.8, source: 'google-sheets' }]);
+    const saved = await store.healthData();
+    assert.equal(saved.blocks[0].from, '2026-01-01');
+    assert.equal(saved.nights[0].nightlyMinHr, 46);
+    assert.deepEqual(saved.weights.map(({ date, value, source }) => ({ date, value, source })), [
+      { date: '2026-01-28', value: 74.8, source: 'google-sheets' },
+    ]);
+  } finally { await store.close(); }
+});

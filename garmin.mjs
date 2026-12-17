@@ -1,5 +1,6 @@
 import { Decoder, Stream } from '@garmin/fitsdk';
 import { unzipSync } from 'fflate';
+import { createHash } from 'node:crypto';
 import { positive, nonnegative, deriveMetrics } from './analytics.mjs';
 
 const base = 'https://personal.connectapi.garmin.com';
@@ -48,11 +49,40 @@ async function request(path, authorization, fetcher, method = 'GET', binary = fa
 }
 
 export async function connectGarmin(key, fetcher = fetch) {
+  const authorization = await exchangeGarminToken(key, fetcher);
+  return buildGarminClient(authorization, fetcher);
+}
+
+async function exchangeGarminToken(key, fetcher) {
   const response = await request('/personalapitoken-service/personal-api/personal-api-key/token', `ApiKey ${key}`, fetcher, 'POST');
   const token = response.headers.get('content-type')?.includes('text/plain') ? (await response.text()).trim() : await response.json();
   const accessToken = typeof token === 'string' ? token : token?.access_token ?? token?.accessToken;
   if (typeof accessToken !== 'string' || !accessToken || /[\r\n]/.test(accessToken)) throw new Error('Garmin returned an unrecognized token response.');
-  const authorization = `Bearer ${accessToken}`;
+  return `Bearer ${accessToken}`;
+}
+
+// Garmin's personal-api-key token endpoint has a much stricter rate limit than the
+// data endpoints: exchanging a fresh token for every short request (e.g. one per
+// 28-day Health block) can trip a 429 well before a multi-block sync completes.
+// This process-local cache reuses one token across nearby requests for the same key.
+const tokenCache = new Map();
+export async function connectGarminCached(key, fetcher = fetch, { cache = tokenCache, ttlMs = 15 * 60 * 1000 } = {}) {
+  const hash = createHash('sha256').update(key).digest('hex');
+  const cached = cache.get(hash);
+  if (cached && cached.expiresAt > Date.now()) return buildGarminClient(cached.authorization, fetcher);
+  const authorization = await exchangeGarminToken(key, fetcher);
+  cache.set(hash, { authorization, expiresAt: Date.now() + ttlMs });
+  return buildGarminClient(authorization, fetcher);
+}
+
+// Called when a cached token turns out to be stale (Garmin's real token lifetime is
+// undocumented and may be shorter than our local TTL assumption), so the next call
+// re-authenticates instead of repeating the same failure.
+export function invalidateGarminToken(key, cache = tokenCache) {
+  cache.delete(createHash('sha256').update(key).digest('hex'));
+}
+
+function buildGarminClient(authorization, fetcher) {
   async function historyPage(page) {
     const r = await request(`/activitylist-service/activities/search/activities?start=${page * 100}&limit=100`, authorization, fetcher);
     const batch = await r.json();
