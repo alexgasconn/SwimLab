@@ -68,6 +68,7 @@
         <p class="eyebrow">CÓMO SUBIR TU ÍNDICE</p>
         <h2 id="advice-title">Tres acciones con más impacto</h2>
         <ol id="overview-advice" class="advice-list"></ol>
+        <button type="button" class="secondary advice-more" id="overview-diagnosis" data-go-tab="oceanman-tab">Ver diagnóstico completo</button>
       </article>
     </section>
     <section class="signal-grid" aria-label="Métricas clave">
@@ -250,6 +251,11 @@
           <p>Explora tus mejores esfuerzos por distancia y sigue cómo evolucionan.</p></div>
         <div id="record-overview" class="record-overview" aria-live="polite"></div>
       </div>
+      <div class="records-mode" role="group" aria-label="Vista de récords">
+        <button type="button" data-records-mode="list" aria-pressed="true">Marcas por distancia</button>
+        <button type="button" data-records-mode="compare" aria-pressed="false">Comparar esfuerzos</button>
+      </div>
+      <div id="records-list">
       <div class="records-toolbar">
         <div><h3>Elige una categoría</h3><p class="hint">Se aplican los filtros generales del panel.</p></div>
         <div class="record-controls">
@@ -268,6 +274,30 @@
       <details class="record-method"><summary>Cómo se calculan estas marcas</summary><p class="hint" id="record-method"></p></details>
       <section id="record-patterns" class="panel record-patterns" aria-live="polite" hidden></section>
       <div id="record-cards"></div>
+      </div>
+      <section id="records-compare" class="records-compare" hidden aria-label="Comparador de esfuerzos">
+        <div class="panel compare-picker">
+          <div class="panel-heading"><div><p class="eyebrow">COMPARADOR</p><h3>Elige dos esfuerzos de 200 m o más</h3></div>
+            <div class="compare-presets">
+              <button type="button" class="secondary" id="compare-top2">Mis dos mejores de la distancia A</button>
+              <button type="button" class="secondary" id="compare-next">A frente al siguiente récord</button>
+            </div>
+          </div>
+          <div class="compare-slots">
+            <fieldset class="compare-slot slot-a"><legend>Esfuerzo A</legend>
+              <label>Distancia y estilo<select id="compare-category-a"></select></label>
+              <label>Marca<select id="compare-entry-a"></select></label>
+            </fieldset>
+            <button type="button" class="secondary compare-swap" id="compare-swap" aria-label="Intercambiar A y B">⇄</button>
+            <fieldset class="compare-slot slot-b"><legend>Esfuerzo B</legend>
+              <label>Distancia y estilo<select id="compare-category-b"></select></label>
+              <label>Marca<select id="compare-entry-b"></select></label>
+            </fieldset>
+          </div>
+          <p class="hint">También puedes pulsar «Comparar» en cualquier marca de la lista. Verde = gana en esa métrica; rojo = pierde; gris = empate o dato informativo.</p>
+        </div>
+        <div id="compare-result"></div>
+      </section>
     </section>
     <section id="tab-logbook" class="tab-panel" role="tabpanel" aria-labelledby="logbook-tab" hidden>
       <button type="button" class="secondary" data-go-tab="routes-tab">Ver rutas de aguas abiertas</button>
@@ -330,6 +360,18 @@
       <section class="advice-strip panel" aria-labelledby="oceanman-advice-title">
         <div><p class="eyebrow">CÓMO SUBIR TU ÍNDICE</p><h2 id="oceanman-advice-title">Tres acciones con más impacto</h2></div>
         <ol id="oceanman-advice" class="advice-list"></ol>
+      </section>
+      <section class="panel diagnosis" aria-labelledby="diagnosis-title">
+        <div class="panel-heading">
+          <div><p class="eyebrow">DIAGNÓSTICO</p><h2 id="diagnosis-title">Tu entrenamiento, punto por punto</h2></div>
+          <div class="check-filters" role="group" aria-label="Filtrar diagnóstico">
+            <button type="button" data-diagnosis="all" aria-pressed="true">Todo</button>
+            <button type="button" data-diagnosis="alerts" aria-pressed="false">Alertas</button>
+            <button type="button" data-diagnosis="good" aria-pressed="false">En orden</button>
+          </div>
+        </div>
+        <div id="diagnosis-summary" class="diagnosis-summary"></div>
+        <div id="diagnosis-groups" class="diagnosis-groups"></div>
       </section>
       <div id="oceanman-signals" class="signal-grid oceanman-signals" aria-label="Señales Oceanman"></div>
       <div class="oceanman-section">

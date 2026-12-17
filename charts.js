@@ -311,6 +311,57 @@ export function distribution(container, values, isPace, options = {}) {
   }
 }
 
+export function compareLineChart(container, series, { key, label, yLabel, format = number, lowerBetter = false }) {
+  const rows = ['a', 'b'].flatMap(side => series[side].filter(point => Number.isFinite(point[key])).map(point => ({ ...point, side })));
+  const svg = chart(container, `${label}: comparación largo a largo de los dos esfuerzos.`, rows.length < 2);
+  if (!svg) return;
+  const xMax = Math.max(...rows.map(row => row.x));
+  const yValues = rows.map(row => row[key]);
+  const yMin = Math.min(...yValues), yMax = Math.max(...yValues);
+  const padding = (yMax - yMin) * 0.15 || Math.max(1, yMax * 0.05);
+  const { x, y } = axes(svg, 0, xMax, yMax + padding, 'Distancia recorrida en el esfuerzo (m)', yLabel,
+    value => String(Math.round(value)), format, Math.max(0, yMin - padding));
+  for (const [side, color] of [['a', '#2dd4bf'], ['b', '#8b9cff']]) {
+    const points = rows.filter(row => row.side === side);
+    if (!points.length) continue;
+    svg.append(element('polyline', { points: points.map(point => `${x(point.x)},${y(point[key])}`).join(' '), fill: 'none',
+      stroke: color, 'stroke-width': 2.5, class: `compare-line compare-${side}` }));
+    for (const point of points) {
+      const dot = element('circle', { cx: x(point.x), cy: y(point[key]), r: 3, fill: color, class: 'data-point' });
+      tooltip(dot, `${side === 'a' ? 'A' : 'B'} · ${Math.round(point.x)} m · ${label} ${format(point[key])}${lowerBetter ? ' (menor es mejor)' : ''}`);
+      svg.append(dot);
+    }
+  }
+}
+
+export function radarChart(container, axesData, labelA, labelB) {
+  const svg = chart(container, `Perfil comparado de ${labelA} y ${labelB}. 100 es el mejor de los dos en cada eje.`, axesData.length < 3);
+  if (!svg) return;
+  const size = 480, height = 340, cx = size / 2, cy = height / 2 + 6, radius = 118;
+  svg.setAttribute('viewBox', `0 0 ${size} ${height}`);
+  const angle = index => -Math.PI / 2 + index * 2 * Math.PI / axesData.length;
+  const point = (index, value) => [cx + Math.cos(angle(index)) * radius * value / 100, cy + Math.sin(angle(index)) * radius * value / 100];
+  for (const ring of [25, 50, 75, 100]) {
+    svg.append(element('polygon', { points: axesData.map((_, index) => point(index, ring).join(',')).join(' '), class: 'radar-ring' }));
+  }
+  axesData.forEach((axis, index) => {
+    const [ex, ey] = point(index, 100);
+    svg.append(element('line', { x1: cx, y1: cy, x2: ex, y2: ey, class: 'radar-axis' }));
+    const [lx, ly] = point(index, 118);
+    svg.append(element('text', { x: lx, y: ly + 4, 'text-anchor': Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end', class: 'axis-text' }, axis.label));
+  });
+  for (const [side, color] of [['a', '#2dd4bf'], ['b', '#8b9cff']]) {
+    svg.append(element('polygon', { points: axesData.map((axis, index) => point(index, axis[side]).join(',')).join(' '),
+      fill: color, 'fill-opacity': 0.2, stroke: color, 'stroke-width': 2.5, class: `radar-shape radar-${side}` }));
+    axesData.forEach((axis, index) => {
+      const [px, py] = point(index, axis[side]);
+      const dot = element('circle', { cx: px, cy: py, r: 3.5, fill: color, class: 'data-point' });
+      tooltip(dot, `${side === 'a' ? labelA : labelB} · ${axis.label}: ${axis[side]}/100`);
+      svg.append(dot);
+    });
+  }
+}
+
 export function racePlanChart(container, plan) {
   const svg = chart(container, 'Tiempo acumulado previsto frente a la línea de corte en el Lago d\'Orta', !plan?.available);
   if (!svg) return;

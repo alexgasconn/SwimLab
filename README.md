@@ -93,6 +93,16 @@ with an unknown distance remain available for data-quality review.
   splits against a proportional 6 h cutoff line, margin, a day timeline and the open-water
   training ladder are calculated from those estimates. All options are editable and kept in
   the browser; official feed points and cutoffs must be confirmed with the organisation.
+- **Récords → Comparar esfuerzos** compares any two efforts of 200 m or more (for example your 500 m
+  record with the 800 m one, or your two best 1000 m). It scores every comparable metric
+  (pace, splits, fade, DPS, strokes per 100 m, swim index, rest, consistency…) with green for the
+  winner and red for the loser, adds a radar profile and length-by-length pace/DPS/strokes charts,
+  and only ranks absolute values (time, strokes, lengths) when both distances match. Pool-length
+  dependent metrics (SPL, SWOLF, TPL) are ranked only between the same pool length.
+- **Objetivo → Diagnóstico** reviews weekly and monthly load, acute:chronic ratio, weekly ramp,
+  rest days, training streak, an overload-risk estimate (volume based, not medical), DPS, SPM,
+  tempo regularity, SWOLF, in-set fatigue, moving ratio, stroke mix, open-water share and
+  variety, each with a status and a reference.
 - **Evolución** opens with "what changed" (last 4/8/12 weeks versus the previous period,
   coloured by whether the change is good) and four chapters — pace, technique, volume and
   relations — each with a one-sentence takeaway.

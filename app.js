@@ -1,11 +1,13 @@
 import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanAdvice, correlationMatrix } from './analytics.mjs';
-import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart, racePlanChart } from './charts.js';
+import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart, racePlanChart, compareLineChart, radarChart } from './charts.js';
 import { renderActivity } from './activity.js';
 import { swimmerContext } from './ai-export.mjs';
 import { openWaterSplits } from './analytics.mjs';
 import { explainRecord, recordProgression, recordPatterns } from './record-insight.mjs';
 import { periodComparison, monthlyLongest, chapterHeadlines } from './story.mjs';
 import { racePlan, lagoDefaults, hms, paceText } from './lago.mjs';
+import { compareEfforts } from './compare.mjs';
+import { trainingDiagnosis } from './diagnosis.mjs';
 import { openWaterPaceChart, voyageColor } from './charts.js';
 import { sharedGarminKey } from './garmin-auth.mjs';
 import { syncHealth } from './health-sync.mjs';
@@ -886,6 +888,8 @@ function renderOceanman(activities) {
   const now = new Date();
   const windowDays = Number($('readiness-window').value);
   const dashboard = oceanmanDashboard(activities, now, dataset.lengths, windowDays);
+  latestDiagnosis = trainingDiagnosis(activities, dataset.lengths, now, dashboard);
+  renderDiagnosis(latestDiagnosis);
   const readiness = dashboard.readiness;
   readinessChecks = readiness.checks;
   readinessHistory = oceanmanReadinessHistory(activities, now, dataset.lengths, windowDays);
@@ -948,9 +952,50 @@ function renderOceanman(activities) {
   renderOceanmanPlan(oceanmanPlanRows(activities, now), now);
 }
 const adviceLabels = { urgent: 'Urgente', important: 'Importante', tip: 'Mejora' };
-function renderAdvice(container, dashboard) {
+let latestDiagnosis = null, diagnosisFilter = 'all';
+const diagnosisLabels = { urgent: 'Urgente', important: 'Importante', tip: 'Mejora', good: 'En orden', nodata: 'Sin datos' };
+const diagnosisAreas = ['Riesgo de lesión', 'Carga', 'Recuperación', 'Técnica', 'Continuidad', 'Estilos', 'Aguas abiertas'];
+function renderDiagnosis(result) {
+  const summary = $('diagnosis-summary'), groups = $('diagnosis-groups');
+  summary.replaceChildren();
+  for (const level of ['urgent', 'important', 'tip', 'good']) {
+    summary.append(lagoNode('span', `${result.summary[level]} ${diagnosisLabels[level].toLowerCase()}${result.summary[level] === 1 || level === 'good' ? '' : 's'}`, `diag-chip ${level}`));
+  }
+  const injury = lagoNode('span', `Riesgo de sobrecarga: ${({ low: 'bajo', moderate: 'moderado', high: 'alto' })[result.injury.level]}`, `diag-chip injury ${result.injury.level}`);
+  summary.append(injury);
+  const visible = result.items.filter(item => diagnosisFilter === 'all' || (diagnosisFilter === 'alerts' ? ['urgent', 'important', 'tip'].includes(item.level) : item.level === 'good'));
+  groups.replaceChildren();
+  if (!visible.length) groups.append(lagoNode('p', 'No hay elementos en este filtro.', 'hint'));
+  for (const area of diagnosisAreas) {
+    const items = visible.filter(item => item.area === area);
+    if (!items.length) continue;
+    const section = lagoNode('section', null, 'diagnosis-area');
+    section.append(lagoNode('h3', area));
+    const grid = lagoNode('div', null, 'diagnosis-grid');
+    for (const item of items) {
+      const card = lagoNode('article', null, `diag-card ${item.level}`);
+      const head = lagoNode('div', null, 'diag-head');
+      head.append(lagoNode('span', item.title), lagoNode('em', diagnosisLabels[item.level]));
+      const value = lagoNode('strong', item.value);
+      card.append(head, value, lagoNode('small', item.target ? `Referencia: ${item.target}` : ''), lagoNode('p', item.detail));
+      grid.append(card);
+    }
+    section.append(grid);
+    groups.append(section);
+  }
+}
+for (const button of document.querySelectorAll('[data-diagnosis]')) {
+  button.addEventListener('click', () => {
+    diagnosisFilter = button.dataset.diagnosis;
+    for (const other of document.querySelectorAll('[data-diagnosis]')) other.setAttribute('aria-pressed', String(other === button));
+    if (latestDiagnosis) renderDiagnosis(latestDiagnosis);
+  });
+}
+function renderAdvice(container, dashboard, alerts = []) {
   const advice = dashboard.lastSession ? oceanmanAdvice(dashboard.readiness) : [];
-  const items = advice.length ? advice : [{
+  const urgent = alerts.filter(item => item.level === 'urgent' && ['Riesgo de lesión', 'Recuperación'].includes(item.area)).slice(0, 1)
+    .map(item => ({ level: 'urgent', title: `${item.title}: ${item.value}`, detail: item.detail }));
+  const items = urgent.length || advice.length ? [...urgent, ...advice] : [{
     level: dashboard.lastSession ? 'tip' : 'important',
     title: dashboard.lastSession ? 'Mantén la progresión' : 'Empieza con datos',
     detail: dashboard.lastSession ? 'Todos los indicadores están en su objetivo. Mantén una carga estable.'
@@ -994,7 +1039,9 @@ function renderOverviewDashboard(dashboard, activities, now) {
       : score >= 70 ? 'Preparación en buena dirección; todavía hay hitos con margen de mejora.'
         : score >= 45 ? 'Base en construcción. La prioridad es cerrar el hito con mayor impacto, no sumar métricas al azar.'
           : 'La evidencia actual es todavía baja. Empieza por el siguiente hito específico.';
-  renderAdvice($('overview-advice'), dashboard);
+  renderAdvice($('overview-advice'), dashboard, latestDiagnosis?.items ?? []);
+  const alertCount = (latestDiagnosis?.summary.urgent ?? 0) + (latestDiagnosis?.summary.important ?? 0);
+  $('overview-diagnosis').textContent = alertCount ? `Ver diagnóstico completo · ${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'}` : 'Ver diagnóstico completo';
   renderAdvice($('oceanman-advice'), dashboard);
 
   const monday = new Date(now);
@@ -1192,6 +1239,7 @@ function podiumTime(duration, label) {
 
 function renderRecords(records) {
   $('record-cards').replaceChildren();
+  renderCompareOptions(records);
   const openWater = recordGroup === 'open_water';
   $('record-method').textContent = openWater
     ? 'Actividades completas de aguas abiertas dentro de ±7% de la distancia objetivo, ordenadas por tiempo en movimiento. Se muestran la distancia real y el ritmo; una sesión más corta dentro del rango puede quedar por delante. No se utilizan parciales.'
@@ -1301,6 +1349,15 @@ function renderRecords(records) {
           row.append(more);
         }
         card.append(row);
+        if (distance >= 200) {
+          const compare = document.createElement('button');
+          compare.type = 'button';
+          compare.className = 'secondary record-compare-btn';
+          compare.textContent = 'Comparar';
+          compare.setAttribute('aria-label', `Comparar ${heading.textContent} ${groupName} puesto ${index + 1}`);
+          compare.addEventListener('click', () => sendToCompare(category, index));
+          row.append(compare);
+        }
       });
       if (entries.length) {
         const progression = document.createElement('details');
@@ -1358,6 +1415,205 @@ function renderRecords(records) {
     }
     $('record-cards').append(section);
   }
+}
+const compareOrder = ['freestyle', 'breaststroke', 'backstroke', 'butterfly', 'IM', 'open water'];
+const compareStrokeNames = { freestyle: 'Crol', breaststroke: 'Braza', backstroke: 'Espalda', butterfly: 'Mariposa', IM: 'Estilos', 'open water': 'Aguas abiertas' };
+const compareState = { a: null, b: null, next: 'a' };
+const comparePaceKeys = new Set(['pace', 'activePace', 'fastest', 'slowest', 'firstHalf', 'secondHalf']);
+function compareCategories(records) {
+  return Object.keys(records).filter(key => key !== 'attempts' && records[key].length).map(key => {
+    const match = /^(\d+)m (.+)$/.exec(key);
+    return match ? { key, distance: Number(match[1]), stroke: match[2] } : null;
+  }).filter(category => category && category.distance >= 200)
+    .sort((a, b) => compareOrder.indexOf(a.stroke) - compareOrder.indexOf(b.stroke) || a.distance - b.distance);
+}
+const compareCategoryLabel = category => `${format(category.distance, 0)} m · ${compareStrokeNames[category.stroke]}`;
+function compareSelection(side) {
+  const selection = compareState[side];
+  const entry = selection && recordResults?.[selection.category]?.[selection.index];
+  if (!entry) return null;
+  const match = /^(\d+)m (.+)$/.exec(selection.category);
+  const openWater = match[2] === 'open water';
+  return { entry, openWater, category: selection.category,
+    label: `${side.toUpperCase()} · ${match[1]} m ${compareStrokeNames[match[2]].toLowerCase()} #${selection.index + 1}` };
+}
+function fillCompareSlot(side, categories) {
+  const categorySelect = $(`compare-category-${side}`), entrySelect = $(`compare-entry-${side}`);
+  const selection = compareState[side];
+  categorySelect.replaceChildren();
+  for (const stroke of compareOrder) {
+    const group = categories.filter(category => category.stroke === stroke);
+    if (!group.length) continue;
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = compareStrokeNames[stroke];
+    for (const category of group) {
+      const option = document.createElement('option');
+      option.value = category.key;
+      option.textContent = compareCategoryLabel(category);
+      optgroup.append(option);
+    }
+    categorySelect.append(optgroup);
+  }
+  entrySelect.replaceChildren();
+  if (!selection) return;
+  categorySelect.value = selection.category;
+  recordResults[selection.category].slice(0, 15).forEach((entry, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    const openWater = selection.category.endsWith('open water');
+    option.textContent = `${['🥇', '🥈', '🥉'][index] ?? `#${index + 1}`} ${entry.date?.slice(0, 10) ?? 'sin fecha'} · ${time(entry.value)} · ${paceLabel(entry.pace)}/100 m${openWater ? ` · ${format(entry.distance, 0)} m` : ''}`;
+    entrySelect.append(option);
+  });
+  entrySelect.value = String(selection.index);
+}
+function renderCompareOptions(records) {
+  const categories = compareCategories(records);
+  const valid = side => compareState[side] && records[compareState[side].category]?.[compareState[side].index];
+  if (!categories.length) { compareState.a = compareState.b = null; }
+  else if (!valid('a') || !valid('b')) {
+    const rich = categories.filter(category => category.stroke === 'freestyle').reverse().concat(categories).find(category => records[category.key].length >= 2);
+    if (rich) { compareState.a = { category: rich.key, index: 0 }; compareState.b = { category: rich.key, index: 1 }; }
+    else { compareState.a = { category: categories[0].key, index: 0 }; compareState.b = { category: categories.at(-1).key, index: 0 }; }
+  }
+  fillCompareSlot('a', categories);
+  fillCompareSlot('b', categories);
+  renderCompare();
+}
+function compareValue(row, value) {
+  if (value == null) return '--';
+  if (row.key === 'time' || row.key === 'activeTime') return time(value);
+  if (comparePaceKeys.has(row.key)) return `${paceLabel(value)} /100 m`;
+  if (row.key === 'fade') return `${value >= 0 ? '+' : '−'}${format(Math.abs(value), 1)} %`;
+  return `${format(value, row.digits)}${row.unit ? ` ${row.unit}` : ''}`;
+}
+function compareHeader(side, selection, result) {
+  const card = lagoNode('article', null, `compare-card slot-${side}${result.wins[side] > result.wins[side === 'a' ? 'b' : 'a'] ? ' leader' : ''}`);
+  const entry = selection.entry;
+  const link = document.createElement('a');
+  link.href = `#activity=${encodeURIComponent(entry.id)}`;
+  link.className = 'activity-link';
+  link.textContent = entry.date?.slice(0, 10) ?? 'Sin fecha';
+  card.append(lagoNode('span', selection.label), lagoNode('strong', time(entry.value)), lagoNode('small', `${paceLabel(entry.pace)} /100 m${selection.openWater ? ` · ${format(entry.distance, 0)} m reales` : ''}`),
+    link, lagoNode('em', `${result.wins[side]} métricas ganadas`));
+  return card;
+}
+function renderCompare() {
+  const container = $('compare-result');
+  container.replaceChildren();
+  const left = compareSelection('a'), right = compareSelection('b');
+  if (!left || !right) {
+    container.append(lagoNode('p', 'Necesitas al menos un esfuerzo de 200 m o más para comparar.', 'empty'));
+    return;
+  }
+  const result = compareEfforts(left, right, dataset.lengths);
+  const header = lagoNode('div', null, 'compare-header');
+  header.append(compareHeader('a', left, result), lagoNode('div', 'VS', 'compare-vs'), compareHeader('b', right, result));
+  const total = Math.max(1, result.wins.a + result.wins.b + result.wins.tie);
+  const score = lagoNode('div', null, 'compare-score');
+  const bar = lagoNode('div', null, 'compare-score-bar');
+  for (const [side, className] of [['a', 'win-a'], ['tie', 'win-tie'], ['b', 'win-b']]) {
+    const part = lagoNode('i', null, className);
+    part.style.width = `${result.wins[side] / total * 100}%`;
+    bar.append(part);
+  }
+  score.append(lagoNode('p', result.verdict, 'compare-verdict'), bar,
+    lagoNode('small', `A ${result.wins.a} · empates ${result.wins.tie} · B ${result.wins.b}${result.sameDistance ? '' : ' · distancias distintas: solo se puntúan métricas relativas y el esfuerzo más corto parte con ventaja'}`));
+  const charts = lagoNode('div', null, 'compare-charts');
+  const chartPanel = (title, note) => {
+    const panel = lagoNode('article', null, 'panel');
+    const holder = lagoNode('div', null, 'chart');
+    panel.append(lagoNode('h3', title), lagoNode('p', note, 'chart-note'), holder);
+    charts.append(panel);
+    return holder;
+  };
+  const radar = chartPanel('Perfil del esfuerzo', '100 es el mejor de los dos en cada eje; más área, mejor perfil.');
+  radarChart(radar, result.radar, left.label, right.label);
+  const legend = lagoNode('div', null, 'weekly-legend');
+  legend.append(lagoNode('span', left.label, 'compare-key slot-a'), lagoNode('span', right.label, 'compare-key slot-b'));
+  radar.parentElement.append(legend);
+  if (result.series.a.length > 1 && result.series.b.length > 1) {
+    compareLineChart(chartPanel('Ritmo largo a largo', 'Segundos por 100 m en cada largo; menor es más rápido.'), result.series,
+      { key: 'pace', label: 'Ritmo', yLabel: 'Ritmo /100 m', format: paceLabel, lowerBetter: true });
+    compareLineChart(chartPanel('Distancia por brazada', 'Metros por brazada en cada largo; mayor es mejor.'), result.series,
+      { key: 'dps', label: 'DPS', yLabel: 'm / brazada', format: value => format(value, 2) });
+    compareLineChart(chartPanel('Brazadas por largo', 'Menos brazadas con el mismo ritmo implica más eficiencia.'), result.series,
+      { key: 'spl', label: 'Brazadas por largo', yLabel: 'brazadas', format: value => format(value, 0), lowerBetter: true });
+  } else {
+    charts.append(lagoNode('p', 'No hay datos largo a largo para comparar la evolución del ritmo (aguas abiertas o FIT sin largos).', 'hint'));
+  }
+  const table = lagoNode('div', null, 'panel compare-table');
+  table.append(lagoNode('h3', 'Métrica a métrica'));
+  let group = null;
+  for (const row of result.rows) {
+    if (row.group !== group) { group = row.group; table.append(lagoNode('h4', group)); }
+    const line = lagoNode('div', null, `compare-row ${row.winner ?? 'info'}`);
+    const cellA = lagoNode('strong', compareValue(row, row.a), `cell a ${row.winner === 'a' ? 'win' : row.winner === 'b' ? 'lose' : 'neutral'}`);
+    const cellB = lagoNode('strong', compareValue(row, row.b), `cell b ${row.winner === 'b' ? 'win' : row.winner === 'a' ? 'lose' : 'neutral'}`);
+    const middle = lagoNode('div', null, 'compare-middle');
+    const bars = lagoNode('div', null, 'compare-bars');
+    const barA = lagoNode('i', null, `bar-a ${row.winner === 'a' ? 'win' : row.winner === 'b' ? 'lose' : 'neutral'}`);
+    const barB = lagoNode('i', null, `bar-b ${row.winner === 'b' ? 'win' : row.winner === 'a' ? 'lose' : 'neutral'}`);
+    barA.style.width = `${row.barA * 100}%`;
+    barB.style.width = `${row.barB * 100}%`;
+    const left50 = lagoNode('div', null, 'half-a'), right50 = lagoNode('div', null, 'half-b');
+    left50.append(barA);
+    right50.append(barB);
+    bars.append(left50, right50);
+    const caption = row.note ?? (row.winner === 'a' || row.winner === 'b' ? `${row.winner.toUpperCase()} mejor ${row.points ? `${format(row.diff, 1)} pp` : `${format(row.share * 100, row.share < 0.1 ? 1 : 0)} %`}`
+      : row.winner === 'tie' ? 'Empate' : row.direction === 0 ? 'Informativo' : '');
+    middle.append(lagoNode('span', row.label), bars, lagoNode('small', caption));
+    line.append(cellA, middle, cellB);
+    table.append(line);
+  }
+  container.append(header, score, charts, table);
+}
+function setRecordsMode(mode) {
+  for (const button of document.querySelectorAll('[data-records-mode]')) button.setAttribute('aria-pressed', String(button.dataset.recordsMode === mode));
+  $('records-list').hidden = mode !== 'list';
+  $('records-compare').hidden = mode !== 'compare';
+}
+for (const button of document.querySelectorAll('[data-records-mode]')) button.addEventListener('click', () => setRecordsMode(button.dataset.recordsMode));
+for (const side of ['a', 'b']) {
+  $(`compare-category-${side}`).addEventListener('change', event => {
+    compareState[side] = { category: event.target.value, index: 0 };
+    fillCompareSlot(side, compareCategories(recordResults));
+    renderCompare();
+  });
+  $(`compare-entry-${side}`).addEventListener('change', event => {
+    compareState[side] = { ...compareState[side], index: Number(event.target.value) };
+    renderCompare();
+  });
+}
+function applyCompare(a, b) {
+  compareState.a = a;
+  compareState.b = b;
+  const categories = compareCategories(recordResults);
+  fillCompareSlot('a', categories);
+  fillCompareSlot('b', categories);
+  renderCompare();
+}
+$('compare-swap').addEventListener('click', () => applyCompare(compareState.b, compareState.a));
+$('compare-top2').addEventListener('click', () => {
+  const category = compareState.a?.category;
+  if (category && recordResults[category].length > 1) applyCompare({ category, index: 0 }, { category, index: 1 });
+  else status('Esa distancia solo tiene un esfuerzo válido; elige otra para comparar.', true);
+});
+$('compare-next').addEventListener('click', () => {
+  const current = compareState.a && compareCategories(recordResults).filter(category => category.stroke === compareState.a.category.replace(/^\d+m /, ''));
+  const position = current?.findIndex(category => category.key === compareState.a.category) ?? -1;
+  const next = current?.[position + 1];
+  if (next) applyCompare({ category: compareState.a.category, index: 0 }, { category: next.key, index: 0 });
+  else status('No hay una distancia mayor con marca en este estilo.', true);
+});
+function sendToCompare(category, index) {
+  compareState[compareState.next] = { category, index };
+  compareState.next = compareState.next === 'a' ? 'b' : 'a';
+  const categories = compareCategories(recordResults);
+  fillCompareSlot('a', categories);
+  fillCompareSlot('b', categories);
+  renderCompare();
+  setRecordsMode('compare');
+  $('records-compare').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function setupLogbookDisplay() {
   const groups = $('logbook-groups');

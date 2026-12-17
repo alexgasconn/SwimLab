@@ -150,6 +150,8 @@ export function createApp(fetcher = fetch, store = openStore(), { keyFile = new 
         '/charts.js': ['charts.js', 'text/javascript'],
         '/analytics.mjs': ['analytics.mjs', 'text/javascript'],
         '/record-insight.mjs': ['record-insight.mjs', 'text/javascript'],
+        '/compare.mjs': ['compare.mjs', 'text/javascript'],
+        '/diagnosis.mjs': ['diagnosis.mjs', 'text/javascript'],
         '/story.mjs': ['story.mjs', 'text/javascript'],
         '/lago.mjs': ['lago.mjs', 'text/javascript'],
         '/ai-export.mjs': ['ai-export.mjs', 'text/javascript'],

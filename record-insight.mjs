@@ -70,7 +70,7 @@ function compare(current, reference, specs, referenceTime) {
   return drivers.sort((a, b) => b.salience - a.salience);
 }
 
-function pacing(entry, lengths) {
+export function pacing(entry, lengths) {
   const { startSequence, endSequence } = entry.metrics ?? {};
   if (startSequence == null || endSequence == null) return null;
   const rows = lengths.filter(length => length.activityId === entry.id && length.active
