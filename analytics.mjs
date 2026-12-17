@@ -501,7 +501,7 @@ export function personalBests(activities, lengths, limit = 3) {
   }
   for (const activity of activities) {
     const entry = { id: activity.id, name: activity.name, date: activity.date, pace: activity.pace,
-      duration: positive(activity.elapsedTime) };
+      sessionDistance: positive(activity.distance), duration: positive(activity.elapsedTime) };
     if (activity.type === 'open_water' && positive(activity.distance) && positive(activity.movingTime)) {
       for (const { distance } of openWaterRecordDistances) {
         if (activity.distance < distance * 0.93 || activity.distance > distance * 1.07) continue;

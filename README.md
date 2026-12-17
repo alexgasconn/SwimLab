@@ -86,6 +86,19 @@ with an unknown distance remain available for data-quality review.
   points still available and shows the top three actions as urgent, important or
   improvement items, using the last open-water and long sessions, sessions per week,
   average session distance and DPS/pace fade.
+- **Lago d'Orta** projects the 14 km race from the recent open-water sessions (or pool
+  sessions with a +4% pace penalty): each session is scaled with a Riegel-style
+  exponent (1.03 optimistic, 1.06 central, 1.10 cautious), then adjusted for conditions
+  (+0/2/5%) and wetsuit (−3%). Feeding stops, carbohydrate and fluid totals, km-by-km
+  splits against a proportional 6 h cutoff line, margin, a day timeline and the open-water
+  training ladder are calculated from those estimates. All options are editable and kept in
+  the browser; official feed points and cutoffs must be confirmed with the organisation.
+- **Evolución** opens with "what changed" (last 4/8/12 weeks versus the previous period,
+  coloured by whether the change is good) and four chapters — pace, technique, volume and
+  relations — each with a one-sentence takeaway.
+- **Récords** explains every record: what changed against the record it beat (DPS, cadence,
+  rest, pace), how it compares with the usual effort, even/negative split, session context,
+  training volume beforehand, and a timeline of how the record has fallen.
 - The main tabs are Inicio, Evolución, Actividades, Récords and Objetivo; training
   patterns are linked from Evolución and routes from Actividades.
 - Timeframe, environment and excluded-session controls are in the collapsible

@@ -29,6 +29,7 @@
       <button id="logbook-tab" role="tab" aria-selected="false" aria-controls="tab-logbook" tabindex="-1">Actividades</button>
       <button id="records-tab" role="tab" aria-selected="false" aria-controls="tab-records" tabindex="-1">Récords</button>
       <button id="oceanman-tab" role="tab" aria-selected="false" aria-controls="tab-oceanman" tabindex="-1">Objetivo</button>
+      <button id="lago-tab" role="tab" aria-selected="false" aria-controls="tab-lago" tabindex="-1">Lago d'Orta</button>
       <button id="training-tab" role="tab" aria-selected="false" aria-controls="tab-training" tabindex="-1" hidden>Patrones</button>
       <button id="routes-tab" role="tab" aria-selected="false" aria-controls="tab-routes" tabindex="-1" hidden>Rutas</button>
     </nav>
@@ -139,26 +140,57 @@
         <div class="weekly-legend" aria-label="Leyenda de ritmo frente a distancia"><span><i class="weekly-pool"></i>Piscina</span><span><i class="weekly-open-water"></i>Aguas abiertas</span></div>
       </article>
       </div>
-      <details class="panel">
-      <summary>Más análisis y gráficas</summary>
-      <article class="panel correlation-panel">
-        <div class="panel-heading"><div><p class="eyebrow">ANÁLISIS CRUZADO</p><h3>Qué métricas se mueven juntas</h3></div><span>PEARSON · N ≥ 5</span></div>
-        <p class="chart-note">Métricas clave de sesión, sin duplicar relaciones simétricas. Verde = positiva; violeta = negativa. Usa datos filtrados y pares medidos. Algunas métricas comparten fórmulas; correlación no implica causalidad.</p>
-        <div id="performance-correlation-matrix" class="correlation-matrix"></div>
-      </article>
-      <div class="chart-grid">
-        <article class="panel"><div class="panel-heading"><h3>Distribución de distancias</h3><span>TAMAÑO DE SESIÓN</span></div><div id="distance-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Distribución de ritmos</h3><span>VELOCIDAD</span></div><div id="pace-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>SWOLF en el tiempo</h3><span>MEDIA POR SESIÓN</span></div><p class="chart-note">Menor suele ser más eficiente; compara piscinas y tipos de sesión similares.</p><div id="swolf-chart" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Ritmo en el tiempo</h3><span>MEDIA DE 5 SESIONES</span></div><p class="chart-note">Ritmo por sesión y media móvil de cinco. Menor es más rápido.</p><div id="pace-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Swim index en el tiempo</h3><span>EFICIENCIA</span></div><p class="chart-note">Velocidad × distancia por brazada. Mayor indica más velocidad por brazada.</p><div id="efficiency-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>DPS en el tiempo</h3><span>TÉCNICA EN PISCINA</span></div><p class="chart-note">Metros por brazada registrada; compara sesiones y piscinas similares.</p><div id="dps-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Frecuencia cardiaca en el tiempo</h3><span>MEDIA POR SESIÓN</span></div><p class="chart-note">Media de la sesión; no se normaliza por esfuerzo ni es una nota de salud.</p><div id="hr-trend" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Distribución del tiempo en movimiento</h3><span>DURACIÓN</span></div><p class="chart-note">Minutos reales en movimiento, sin pausas.</p><div id="duration-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Distribución del ratio en movimiento</h3><span>CONTINUIDAD</span></div><p class="chart-note">Tiempo en movimiento / tiempo total. Series con descansos reducen el ratio.</p><div id="moving-ratio-hist" class="chart"></div></article>
-        <article class="panel"><div class="panel-heading"><h3>Temperatura por sesión</h3><span>SENSOR</span></div><p class="chart-note">Solo sesiones con temperatura media registrada.</p><div id="temperature-trend" class="chart"></div></article>
-      </div>
-      </details>
+      <section class="panel story-changes" aria-labelledby="story-changes-title">
+        <div class="panel-heading">
+          <div><p class="eyebrow">QUÉ HA CAMBIADO</p><h3 id="story-changes-title">Tu periodo reciente frente al anterior</h3></div>
+          <label>Comparar <select id="story-period"><option value="28">Últimas 4 semanas</option><option value="56" selected>Últimas 8 semanas</option><option value="84">Últimas 12 semanas</option></select></label>
+        </div>
+        <div id="story-deltas" class="story-deltas"></div>
+      </section>
+      <section class="story" aria-labelledby="story-title">
+        <div class="story-head">
+          <div><p class="eyebrow">ANÁLISIS</p><h2 id="story-title">Cuenta tu progreso</h2></div>
+          <div class="story-tabs" role="group" aria-label="Capítulo de análisis">
+            <button type="button" data-story="pace" aria-pressed="true">Ritmo</button>
+            <button type="button" data-story="technique" aria-pressed="false">Técnica</button>
+            <button type="button" data-story="volume" aria-pressed="false">Volumen y esfuerzo</button>
+            <button type="button" data-story="relations" aria-pressed="false">Relaciones</button>
+          </div>
+        </div>
+        <p id="story-headline" class="story-headline"></p>
+        <div class="story-chapter" data-story-panel="pace">
+          <div class="chart-grid story-grid">
+            <article class="panel story-wide"><div class="panel-heading"><h3>Ritmo sesión a sesión</h3><span>MEDIA DE 5 SESIONES</span></div><p class="chart-note">Cada punto es una sesión y la línea suaviza cinco. Menor es más rápido.</p><div id="pace-trend" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>Tu ritmo habitual</h3><span>DISTRIBUCIÓN</span></div><p class="chart-note">Dónde se concentran tus sesiones.</p><div id="pace-hist" class="chart"></div></article>
+          </div>
+        </div>
+        <div class="story-chapter" data-story-panel="technique" hidden>
+          <div class="chart-grid story-grid story-three">
+            <article class="panel"><div class="panel-heading"><h3>Distancia por brazada</h3><span>DPS</span></div><p class="chart-note">Más metros por brazada, más eficiencia.</p><div id="dps-trend" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>SWOLF</h3><span>MENOR ES MEJOR</span></div><p class="chart-note">Compara piscinas del mismo largo.</p><div id="swolf-chart" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>Swim index</h3><span>VELOCIDAD × DPS</span></div><p class="chart-note">Más velocidad por brazada.</p><div id="efficiency-trend" class="chart"></div></article>
+          </div>
+        </div>
+        <div class="story-chapter" data-story-panel="volume" hidden>
+          <div class="chart-grid story-grid">
+            <article class="panel story-wide"><div class="panel-heading"><h3>Tu sesión más larga cada mes</h3><span>RUMBO A 14 KM</span></div><p class="chart-note">La distancia máxima por mes muestra cómo crece tu fondo.</p><div id="longest-chart" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>Tamaño de tus sesiones</h3><span>DISTANCIA</span></div><div id="distance-hist" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>Duración en movimiento</h3><span>MINUTOS</span></div><div id="duration-hist" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>Continuidad</h3><span>EN MOVIMIENTO / TOTAL</span></div><p class="chart-note">Los descansos largos reducen la proporción.</p><div id="moving-ratio-hist" class="chart"></div></article>
+            <article class="panel"><div class="panel-heading"><h3>Frecuencia cardiaca</h3><span>MEDIA POR SESIÓN</span></div><div id="hr-trend" class="chart"></div></article>
+          </div>
+        </div>
+        <div class="story-chapter" data-story-panel="relations" hidden>
+          <article class="panel correlation-panel">
+            <div class="panel-heading"><div><p class="eyebrow">QUÉ SE MUEVE JUNTO</p><h3>Relaciones entre métricas</h3></div><span>PEARSON · N ≥ 5</span></div>
+            <p class="chart-note">Verde = positiva; violeta = negativa. Correlación no implica causalidad.</p>
+            <div id="performance-correlation-matrix" class="correlation-matrix"></div>
+          </article>
+          <div class="chart-grid story-grid">
+            <article class="panel"><div class="panel-heading"><h3>Temperatura</h3><span>SENSOR</span></div><p class="chart-note">Solo sesiones con temperatura media registrada.</p><div id="temperature-trend" class="chart"></div></article>
+          </div>
+        </div>
+      </section>
       </div>
     </section>
     <section id="tab-training" class="tab-panel" role="tabpanel" aria-labelledby="performance-tab" hidden>
@@ -214,7 +246,7 @@
     </section>
     <section id="tab-records" class="tab-panel" role="tabpanel" aria-labelledby="records-tab" hidden>
       <div class="records-hero panel">
-        <div><p class="eyebrow">TUS MEJORES MARCAS</p><h2>Personal bests</h2>
+        <div><p class="eyebrow">TUS MEJORES MARCAS</p><h2>Récords personales</h2>
           <p>Explora tus mejores esfuerzos por distancia y sigue cómo evolucionan.</p></div>
         <div id="record-overview" class="record-overview" aria-live="polite"></div>
       </div>
@@ -234,6 +266,7 @@
         <button type="button" data-record-group="open_water" aria-pressed="false">Aguas abiertas</button>
       </div>
       <details class="record-method"><summary>Cómo se calculan estas marcas</summary><p class="hint" id="record-method"></p></details>
+      <section id="record-patterns" class="panel record-patterns" aria-live="polite" hidden></section>
       <div id="record-cards"></div>
     </section>
     <section id="tab-logbook" class="tab-panel" role="tabpanel" aria-labelledby="logbook-tab" hidden>
@@ -279,7 +312,8 @@
       <div class="oceanman-hero panel">
         <div><p class="eyebrow">OBJETIVO / 13 JUN 2027</p><h2>OCEANMAN · Lago d'Orta 14K</h2>
           <p>Tu preparación para nadar 14 km en 6 horas.</p>
-          <div class="race-facts"><span><b id="oceanman-days">--</b> días restantes</span><span>Ritmo de corte <b id="oceanman-cutoff-pace">2:34 /100 m</b></span></div></div>
+          <div class="race-facts"><span><b id="oceanman-days">--</b> días restantes</span><span>Ritmo de corte <b id="oceanman-cutoff-pace">2:34 /100 m</b></span></div>
+          <button type="button" class="command-cta" data-go-tab="lago-tab">Ver plan de carrera</button></div>
         <div class="readiness-total"><span>ÍNDICE DE PREPARACIÓN</span><strong id="readiness-score">--</strong>
           <small id="readiness-passed">0 de 8 indicadores superados</small><small id="readiness-coverage"></small>
           <label class="readiness-window-label">Periodo del índice
@@ -340,10 +374,47 @@
           </div></div>
         </details>
       </div>
+    </section>
+    <section id="tab-lago" class="tab-panel" role="tabpanel" aria-labelledby="lago-tab" hidden>
+      <div class="lago-hero panel">
+        <div class="lago-hero-copy">
+          <p class="eyebrow">OCEANMAN · 13 JUN 2027 · 14 KM · CORTE A LAS 6 H</p>
+          <h2>Plan de carrera en el Lago d'Orta</h2>
+          <p id="lago-summary" class="lago-summary">Sincroniza tus actividades para proyectar tu tiempo.</p>
+          <div id="lago-evidence" class="race-facts"></div>
+        </div>
+        <div id="lago-gauge" class="lago-gauge" aria-live="polite"></div>
+      </div>
+      <section class="panel lago-controls" aria-label="Ajusta tu plan">
+        <div class="panel-heading"><div><p class="eyebrow">TU PLAN</p><h3>Ajusta las condiciones</h3></div><button type="button" id="lago-reset" class="secondary">Restablecer</button></div>
+        <div class="lago-form">
+          <label>Condiciones del lago<select id="lago-conditions"><option value="calm">Calma (sin penalización)</option><option value="normal" selected>Normales (+2 %)</option><option value="rough">Viento y oleaje (+5 %)</option></select></label>
+          <label>Estrategia<select id="lago-strategy"><option value="controlled" selected>Salida contenida</option><option value="even">Ritmo constante</option><option value="negative">Negativa (de menos a más)</option></select></label>
+          <label>Hora de salida<input id="lago-start" type="time" value="09:30"></label>
+          <label>Avituallar cada (min)<input id="lago-feed-every" type="number" min="20" max="120" step="5" value="45"></label>
+          <label>Parada (segundos)<input id="lago-feed-seconds" type="number" min="0" max="180" step="5" value="30"></label>
+          <label>Carbohidratos (g/h)<input id="lago-carbs" type="number" min="0" max="120" step="5" value="60"></label>
+          <label>Ritmo propio (/100 m)<input id="lago-pace" type="text" inputmode="numeric" placeholder="auto, p. ej. 2:20" pattern="[0-9]{1,2}:[0-5][0-9]"></label>
+          <label class="checkbox"><input id="lago-wetsuit" type="checkbox" checked> Neopreno (−3 % de tiempo)</label>
+        </div>
+      </section>
+      <div id="lago-scenarios" class="lago-scenarios"></div>
+      <article class="panel">
+        <div class="panel-heading"><div><h3>Tu carrera, kilómetro a kilómetro</h3><p class="chart-note">La banda violeta recorre del escenario optimista al prudente; los círculos dorados son avituallamientos.</p></div></div>
+        <div id="lago-chart" class="chart"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-heading"><h3>Parciales y colchón</h3><span>RITMO EN MOVIMIENTO</span></div>
+        <div class="table-wrap" tabindex="0" aria-label="Parciales por kilómetro"><table class="lago-table"><thead><tr><th>Km</th><th>Ritmo /100 m</th><th>Parcial</th><th>Acumulado</th><th>Hora</th><th>Línea de corte</th><th>Colchón</th></tr></thead><tbody id="lago-splits"></tbody></table></div>
+      </article>
+      <div class="lago-grid">
+        <article class="panel" id="lago-feeds"></article>
+        <article class="panel" id="lago-contingency"></article>
+        <article class="panel" id="lago-milestones"></article>
+        <article class="panel" id="lago-timeline"></article>
+      </div>
       <div class="oceanman-section">
         <div class="section-heading"><div><p class="eyebrow">REFERENCIA DE TEMPORADA</p><h2>Lago d'Orta · junio</h2></div><span class="badge">MEDIAS 2021–2026</span></div>
-        <details class="panel lake-disclosure"><summary>Ver condiciones orientativas <span>agua, aire, viento, oleaje, visibilidad y UV</span></summary>
-        <p class="hint">Valores orientativos para planificación, no una previsión meteorológica ni las condiciones oficiales de carrera. Confirma la seguridad y las condiciones reales cerca del evento.</p>
         <div class="summary-grid lake-reference">
           <article class="summary-card"><h3>Temperatura del agua</h3><strong>18,5–20,5 °C</strong><small>Agua dulce de origen glaciar; termoclina orientativa a partir de 4–5 m.</small></article>
           <article class="summary-card"><h3>Temperatura ambiente</h3><strong>22–28 °C</strong><small>Mañana en Omegna y máximo térmico hacia Lido di Gozzano.</small></article>
@@ -352,7 +423,7 @@
           <article class="summary-card"><h3>Visibilidad</h3><strong>4–6 m</strong><small>Visibilidad nítida orientativa, sujeta al estado real del lago.</small></article>
           <article class="summary-card"><h3>Radiación UV</h3><strong>Índice 7–8</strong><small>Mayor insolación aproximada 11:30–14:30; protege piel y ojos.</small></article>
         </div>
-        </details>
+        <p class="hint">Valores orientativos de planificación, no una previsión ni las condiciones oficiales. Confirma puntos de avituallamiento, cortes y seguridad en el briefing de la organización.</p>
       </div>
     </section>
     <footer id="privacy-note">SwimLab · panel personal independiente, sin relación con Garmin. Los datos de salud y GPS se guardan sin cifrar en este equipo: protege el equipo y sus copias de seguridad, y no expongas el servidor a Internet.</footer>

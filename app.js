@@ -1,8 +1,11 @@
 import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanAdvice, correlationMatrix } from './analytics.mjs';
-import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart } from './charts.js';
+import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart, racePlanChart } from './charts.js';
 import { renderActivity } from './activity.js';
 import { swimmerContext } from './ai-export.mjs';
 import { openWaterSplits } from './analytics.mjs';
+import { explainRecord, recordProgression, recordPatterns } from './record-insight.mjs';
+import { periodComparison, monthlyLongest, chapterHeadlines } from './story.mjs';
+import { racePlan, lagoDefaults, hms, paceText } from './lago.mjs';
 import { openWaterPaceChart, voyageColor } from './charts.js';
 import { sharedGarminKey } from './garmin-auth.mjs';
 import { syncHealth } from './health-sync.mjs';
@@ -33,7 +36,7 @@ const routeRecordCaches = new WeakMap();
 let routeSource = null, routeIncludeExcluded = null;
 let routeSwims = [], routeVoyages = [], routeLoadSummary = '';
 const hiddenRouteIds = new Set();
-const format = (value, digits = 1) => value == null || !Number.isFinite(value) ? '--' : new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value);
+const format = (value, digits = 1) => value == null || !Number.isFinite(value) ? '--' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
 const oceanmanFormat = (value, digits = 1) => value == null || !Number.isFinite(value) ? '--' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
 const percent = value => value == null ? '--' : `${format(value, 1)}%`;
 const time = value => {
@@ -183,6 +186,7 @@ function render() {
   renderQuality(dated);
   renderWarnings();
   renderOceanman(annotated.filter(a => include || !a.excluded));
+  renderLago(annotated.filter(a => include || !a.excluded));
   $('export-ai').disabled = visible.length === 0;
 }
 function performanceRows(activities, value) {
@@ -199,7 +203,47 @@ function renderPerformanceCorrelations(activities) {
   correlationMatrixChart($('performance-correlation-matrix'), correlationMatrix(activities, definitions),
     'Correlaciones entre métricas clave de sesión', { upperTriangle: true });
 }
+let storyChapter = 'pace', storyComparison = null, storyRows = [];
+function storyValue(row, value) {
+  if (value == null) return '--';
+  return row.key.endsWith('Pace') ? `${paceLabel(value)} /100 m` : `${format(value, row.digits)}${row.unit ? ` ${row.unit}` : ''}`;
+}
+function renderStory(activities) {
+  storyRows = activities;
+  storyComparison = periodComparison(activities, new Date(), Number($('story-period').value));
+  const days = storyComparison.days / 7;
+  $('story-changes-title').textContent = `Últimas ${days} semanas frente a las ${days} anteriores`;
+  $('story-deltas').replaceChildren(...storyComparison.rows.map(row => {
+    const card = document.createElement('article');
+    card.className = `story-delta ${row.better == null ? 'neutral' : row.better ? 'better' : 'worse'}`;
+    const label = document.createElement('span'), value = document.createElement('strong');
+    const change = document.createElement('em'), before = document.createElement('small');
+    label.textContent = row.label;
+    value.textContent = storyValue(row, row.current);
+    const sign = row.delta > 0 ? '+' : '−';
+    change.textContent = row.delta == null ? 'Sin base anterior'
+      : row.key.endsWith('Pace') ? `${sign}${format(Math.abs(row.delta), 0)} s`
+        : row.percent != null && Math.abs(row.percent) >= 1 ? `${sign}${format(Math.abs(row.percent), 0)}%`
+          : Math.abs(row.delta) < 0.5 * 10 ** -row.digits ? 'Estable' : `${sign}${format(Math.abs(row.delta), row.digits)}`;
+    before.textContent = `Antes: ${storyValue(row, row.previous)}`;
+    card.append(label, value, change, before);
+    return card;
+  }));
+  showStoryChapter(storyChapter);
+}
+function showStoryChapter(chapter) {
+  storyChapter = chapter;
+  for (const button of document.querySelectorAll('[data-story]')) button.setAttribute('aria-pressed', String(button.dataset.story === chapter));
+  for (const panel of document.querySelectorAll('[data-story-panel]')) panel.hidden = panel.dataset.storyPanel !== chapter;
+  $('story-headline').textContent = storyComparison ? chapterHeadlines(storyComparison)[chapter] : '';
+}
+for (const button of document.querySelectorAll('[data-story]')) button.addEventListener('click', () => showStoryChapter(button.dataset.story));
+$('story-period').addEventListener('change', () => renderStory(storyRows));
 function renderPerformanceCharts(activities) {
+  categoryBarChart($('longest-chart'), monthlyLongest(activities).map(row => ({ label: row.label, value: row.value })), {
+    label: 'Sesión más larga por mes', yLabel: 'km', format: value => format(value, 1), color: '#9eafff', maxBars: 12,
+  });
+  renderStory(activities);
   sessionMetricChart($('pace-trend'), performanceRows(activities, a => a.pace), {
     label: 'Ritmo', yLabel: 'Ritmo /100 m', format: paceLabel, lowerIsBetter: true, area: true,
   });
@@ -578,16 +622,102 @@ function renderStrokeSummary(groups) {
   }
 }
 
+function storyList(items, className) {
+  const list = document.createElement('ul');
+  list.className = className;
+  for (const item of items) {
+    const row = document.createElement('li');
+    if (typeof item === 'string') row.textContent = item;
+    else { row.className = item.better == null ? 'neutral' : item.better ? 'better' : 'worse'; row.textContent = item.text; }
+    list.append(row);
+  }
+  return list;
+}
+
+function recordStory(entry, entries, category, openWater) {
+  const insight = explainRecord(entry, entries, { lengths: dataset.lengths, activities: visible, openWater });
+  const story = document.createElement('div');
+  story.className = `record-story${insight.wasRecord ? ' was-record' : ''}`;
+  const headline = document.createElement('p');
+  headline.className = 'record-story-headline';
+  headline.textContent = insight.headline;
+  story.append(headline);
+  if (insight.drivers.length) {
+    const title = document.createElement('h4');
+    title.textContent = insight.previous ? 'Qué cambió respecto al récord anterior' : 'Qué cambió';
+    story.append(title, storyList(insight.drivers, 'story-drivers'));
+  }
+  if (insight.typical.length) {
+    const title = document.createElement('h4');
+    title.textContent = 'Frente a tu esfuerzo habitual en esta distancia';
+    story.append(title, storyList(insight.typical, 'story-drivers'));
+  }
+  if (insight.pacing) {
+    const split = insight.pacing;
+    const slowest = Math.max(split.first, split.second);
+    const block = document.createElement('div');
+    block.className = `story-pacing ${split.shape}`;
+    const title = document.createElement('h4');
+    title.textContent = 'Cómo repartió el esfuerzo';
+    block.append(title);
+    for (const [label, pace] of [['1.ª mitad', split.first], ['2.ª mitad', split.second]]) {
+      const line = document.createElement('div');
+      line.className = 'story-pacing-row';
+      const name = document.createElement('span'), bar = document.createElement('i'), value = document.createElement('strong');
+      name.textContent = label;
+      bar.style.width = `${Math.max(20, 100 - (slowest - pace) / slowest * 600)}%`;
+      value.textContent = `${paceLabel(pace)} /100 m`;
+      line.append(name, bar, value);
+      block.append(line);
+    }
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = `${split.text} Variación entre largos: ${format(split.variation, 1)}%.`;
+    block.append(note);
+    story.append(block);
+  }
+  if (insight.context.length) {
+    const title = document.createElement('h4');
+    title.textContent = 'Contexto';
+    story.append(title, storyList(insight.context, 'story-context'));
+  }
+  story.append(recordAdvancedStats(entry, category, openWater));
+  return story;
+}
+
+function recordTimeline(entries, category, openWater) {
+  const steps = recordProgression(entries, { lengths: dataset.lengths, activities: visible, openWater });
+  const wrap = document.createElement('ol');
+  wrap.className = 'record-timeline';
+  for (const [index, step] of steps.entries()) {
+    const item = document.createElement('li');
+    item.className = index === steps.length - 1 ? 'current' : '';
+    const when = document.createElement('time');
+    when.textContent = step.entry.date?.slice(0, 10) ?? '--';
+    const value = document.createElement('strong');
+    value.textContent = openWater ? `${paceLabel(step.entry.pace)} /100 m` : time(step.entry.value);
+    const gain = document.createElement('span');
+    gain.className = 'timeline-gain';
+    gain.textContent = step.gain == null ? 'Primera marca' : `−${format(step.gain, step.gain < 10 ? 1 : 0)} s`;
+    const why = document.createElement('small');
+    const lead = step.insight?.drivers.find(driver => driver.better) ?? step.insight?.drivers[0];
+    why.textContent = lead ? lead.text : step.insight ? 'Sin cambios técnicos claros: mejor ritmo general.' : 'Punto de partida.';
+    item.append(when, value, gain, why);
+    wrap.append(item);
+  }
+  return wrap;
+}
+
 function recordAdvancedStats(entry, category, openWater) {
   const disclosure = document.createElement('details');
   disclosure.className = 'record-advanced';
   const toggle = document.createElement('summary');
-  toggle.textContent = 'Ver métricas del esfuerzo';
-  toggle.setAttribute('aria-label', `Ver métricas de ${category}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
+  toggle.textContent = 'Ver datos exactos del esfuerzo';
+  toggle.setAttribute('aria-label', `Ver datos exactos de ${category}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
   disclosure.addEventListener('toggle', () => {
     const action = disclosure.open ? 'Ocultar' : 'Ver';
-    toggle.textContent = `${action} métricas del esfuerzo`;
-    toggle.setAttribute('aria-label', `${action} métricas de ${category}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
+    toggle.textContent = `${action} datos exactos del esfuerzo`;
+    toggle.setAttribute('aria-label', `${action} datos exactos de ${category}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
   });
   const m = entry.metrics;
   const note = document.createElement('p');
@@ -620,6 +750,137 @@ function recordAdvancedStats(entry, category, openWater) {
   disclosure.append(toggle, note, stats);
   return disclosure;
 }
+
+const lagoStorageKey = 'swimlab-lago-plan';
+const lagoStatus = { comfortable: 'Holgado', good: 'Cómodo', tight: 'Ajustado', danger: 'Fuera de corte' };
+const lagoConfidence = { high: 'alta', medium: 'media', low: 'baja', none: 'sin datos' };
+let lagoActivities = [];
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+function lagoSaved() {
+  try { return { ...lagoDefaults, ...JSON.parse(localStorage.getItem(lagoStorageKey) ?? '{}') }; } catch { return { ...lagoDefaults }; }
+}
+function writeLagoForm(options) {
+  $('lago-conditions').value = options.conditions;
+  $('lago-strategy').value = options.strategy;
+  $('lago-start').value = options.startTime;
+  $('lago-feed-every').value = options.feedEveryMin;
+  $('lago-feed-seconds').value = options.feedSeconds;
+  $('lago-carbs').value = options.carbsPerHour;
+  $('lago-wetsuit').checked = options.wetsuit;
+  $('lago-pace').value = options.manualPace ? paceText(options.manualPace) : '';
+}
+function readLagoForm() {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec($('lago-pace').value.trim());
+  const number = (id, fallback, min, max) => clamp(Number.isFinite(Number($(id).value)) && $(id).value !== '' ? Number($(id).value) : fallback, min, max);
+  return {
+    conditions: $('lago-conditions').value, strategy: $('lago-strategy').value,
+    startTime: $('lago-start').value || lagoDefaults.startTime, wetsuit: $('lago-wetsuit').checked,
+    feedEveryMin: number('lago-feed-every', lagoDefaults.feedEveryMin, 20, 120),
+    feedSeconds: number('lago-feed-seconds', lagoDefaults.feedSeconds, 0, 180),
+    carbsPerHour: number('lago-carbs', lagoDefaults.carbsPerHour, 0, 120),
+    manualPace: match ? Number(match[1]) * 60 + Number(match[2]) : null,
+  };
+}
+function lagoNode(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function lagoList(items, className = 'lago-list') {
+  const list = lagoNode('ul', null, className);
+  for (const [label, value, tone] of items) {
+    const row = lagoNode('li', null, tone);
+    row.append(lagoNode('span', label), lagoNode('strong', value));
+    list.append(row);
+  }
+  return list;
+}
+function renderLago(activities) {
+  lagoActivities = activities;
+  drawLago();
+}
+function drawLago() {
+  const options = readLagoForm();
+  try { localStorage.setItem(lagoStorageKey, JSON.stringify(options)); } catch { /* storage may be unavailable */ }
+  const plan = racePlan(lagoActivities, new Date(), options);
+  const gauge = $('lago-gauge'), evidence = $('lago-evidence'), summary = $('lago-summary');
+  const km = plan.race.distanceKm;
+  evidence.replaceChildren(...[
+    `${plan.daysLeft} días para la prueba`, `${km} km · corte ${plan.race.cutoffSeconds / 3600} h`,
+    plan.evidence?.longestOpenWaterKm ? `Tu tirada OW más larga: ${format(plan.evidence.longestOpenWaterKm, 1)} km` : null,
+  ].filter(Boolean).map(text => lagoNode('span', text)));
+  if (!plan.available) {
+    summary.textContent = 'Todavía no hay tiradas recientes de aguas abiertas ni de piscina para proyectar tu tiempo. Escribe un ritmo propio en el plan para ver los parciales.';
+    gauge.replaceChildren(lagoNode('strong', '--'), lagoNode('span', 'Sin proyección'));
+    for (const id of ['lago-scenarios', 'lago-chart', 'lago-splits', 'lago-feeds', 'lago-contingency', 'lago-timeline']) $(id).replaceChildren();
+  } else {
+    const central = plan.scenarios.central;
+    const manual = options.manualPace != null;
+    const margin = Math.round(Math.abs(central.margin) / 60);
+    summary.textContent = `${manual ? `Con tu ritmo propio de ${paceText(options.manualPace)}/100 m` : plan.evidence.source === 'open_water'
+      ? `Con tus ${plan.evidence.samples.length} últimas tiradas en aguas abiertas`
+      : 'Sin aguas abiertas recientes: proyectado desde tus tiradas de piscina (+4 % de ritmo)'}, nadarías los ${km} km en ${hms(central.totalSeconds)} incluidas ${central.stops} paradas: ${margin} min ${central.margin >= 0 ? 'por debajo' : 'por encima'} del corte.`;
+    if (!manual) {
+      evidence.append(lagoNode('span', `Confianza ${lagoConfidence[plan.evidence.confidence]} · extrapolas ×${format(plan.evidence.extrapolation, 1)}`));
+    }
+    gauge.className = `lago-gauge ${central.status}`;
+    gauge.replaceChildren(lagoNode('span', 'Tiempo previsto'), lagoNode('strong', hms(central.totalSeconds)),
+      lagoNode('em', lagoStatus[central.status]), lagoNode('small', `${central.margin >= 0 ? '+' : '−'}${margin} min de colchón · ${paceText(central.pace)} /100 m`));
+    $('lago-scenarios').replaceChildren(...Object.values(plan.scenarios).map(item => {
+      const card = lagoNode('article', null, `lago-scenario panel ${item.status}${item.id === 'central' ? ' central' : ''}`);
+      const span = plan.race.cutoffSeconds * 1.15;
+      const track = lagoNode('div', null, 'lago-track');
+      const fill = lagoNode('i'), cutoff = lagoNode('b');
+      fill.style.width = `${Math.min(100, item.totalSeconds / span * 100)}%`;
+      cutoff.style.left = `${plan.race.cutoffSeconds / span * 100}%`;
+      cutoff.title = 'Corte';
+      track.append(fill, cutoff);
+      card.append(lagoNode('span', item.label), lagoNode('strong', hms(item.totalSeconds)),
+        lagoNode('small', `${paceText(item.pace)} /100 m en movimiento · ${item.stops} paradas`), track,
+        lagoNode('em', `${item.margin >= 0 ? '+' : '−'}${Math.round(Math.abs(item.margin) / 60)} min ${item.margin >= 0 ? 'de colchón' : 'fuera de corte'}`));
+      return card;
+    }));
+    racePlanChart($('lago-chart'), plan);
+    $('lago-splits').replaceChildren(...plan.splits.map(split => {
+      const row = document.createElement('tr');
+      row.className = split.buffer < 0 ? 'behind' : '';
+      const cells = [`${format(split.km, 0)}${split.feeds ? ' ●' : ''}`, paceText(split.pace), hms(split.seconds), hms(split.elapsed), split.clock,
+        hms(split.cutoffLine), `${split.buffer >= 0 ? '+' : '−'}${Math.round(Math.abs(split.buffer) / 60)} min`];
+      for (const text of cells) row.append(lagoNode('td', text));
+      return row;
+    }));
+    const nutrition = plan.nutrition;
+    $('lago-feeds').replaceChildren(lagoNode('h3', 'Avituallamiento y nutrición'),
+      lagoNode('p', `Cada ${options.feedEveryMin} min nadando, ${options.feedSeconds} s de parada: ${plan.feeds.length} paradas.`, 'hint'),
+      lagoList([
+        ['Carbohidratos totales', `≈ ${nutrition.carbsTotal} g`], ['Líquido total', `≈ ${format(nutrition.fluidTotal, 1)} L`],
+        ['En cada parada', `${format(nutrition.carbsPerFeed, 0)} g (${format(nutrition.gelsPerFeed, 1)} geles) y ${nutrition.fluidPerFeed} ml`],
+      ]),
+      lagoList(plan.feeds.map(feed => [`Parada ${feed.number} · km ${format(feed.km, 1)}`, feed.clock]), 'lago-list compact'),
+      lagoNode('p', 'Prueba la pauta en entrenamientos largos. Los puntos oficiales de avituallamiento los fija la organización.', 'hint'));
+    const contingency = plan.contingency;
+    $('lago-contingency').replaceChildren(lagoNode('h3', 'Margen e imprevistos'),
+      lagoList([
+        ['Colchón sobre el corte', `${contingency.margin >= 0 ? '+' : '−'}${Math.round(Math.abs(contingency.margin) / 60)} min`, contingency.margin >= 0 ? 'good' : 'bad'],
+        ['Pausas extra de 30 s que aguantas', `${contingency.pauses}`],
+        ['Ritmo mínimo para el corte', `${paceText(contingency.requiredPace)} /100 m`],
+        ['Reserva de ritmo', `${contingency.paceBuffer >= 0 ? '+' : '−'}${format(Math.abs(contingency.paceBuffer), 0)} s/100 m`, contingency.paceBuffer >= 0 ? 'good' : 'bad'],
+        ['Colchón en el escenario prudente', `${contingency.worstMargin >= 0 ? '+' : '−'}${Math.round(Math.abs(contingency.worstMargin) / 60)} min`, contingency.worstMargin >= 0 ? 'good' : 'bad'],
+        ['La brisa de las 11:30 te pilla en', `km ${format(plan.breeze.km, 1)}`],
+      ]),
+      lagoNode('p', 'El colchón es lo que puedes perder por calambres, corrientes, boyas o niebla sin quedarte fuera.', 'hint'));
+    $('lago-timeline').replaceChildren(lagoNode('h3', 'Tu día, hora a hora'),
+      lagoList(plan.timeline.map(item => [item.label, item.clock]), 'lago-list timeline'));
+  }
+  $('lago-milestones').replaceChildren(lagoNode('h3', 'Tiradas clave en aguas abiertas'),
+    lagoList(plan.milestones.map(item => [`${item.km} km · ${item.date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })} (T−${item.weeks} sem)`,
+      item.status === 'done' ? 'Hecha' : item.status === 'overdue' ? 'Pendiente' : 'Próxima', item.status])),
+    lagoNode('p', `Orientativo: tu tirada OW más larga es de ${format(plan.evidence?.longestOpenWaterKm ?? 0, 1)} km. Sube la distancia de forma gradual y reduce el volumen las dos últimas semanas.`, 'hint'));
+}
+for (const id of ['lago-conditions', 'lago-strategy', 'lago-start', 'lago-feed-every', 'lago-feed-seconds', 'lago-carbs', 'lago-wetsuit', 'lago-pace']) $(id).addEventListener('change', drawLago);
+$('lago-reset').addEventListener('click', () => { writeLagoForm(lagoDefaults); drawLago(); });
+writeLagoForm(lagoSaved());
 
 function renderOceanman(activities) {
   const now = new Date();
@@ -954,6 +1215,25 @@ function renderRecords(records) {
     overview.append(item);
   }
   recordPaceChart($('record-pace-chart'), distances.map(distance => ({ distance, entry: records[categoryKey(distance)][0] })));
+  const patternPanel = $('record-patterns');
+  const leaderInsights = distances.map(distance => ({ distance, list: records[categoryKey(distance)] })).filter(item => item.list.length)
+    .map(item => ({ distance: item.distance, insight: explainRecord(item.list[0], item.list, { lengths: dataset.lengths, activities: visible, openWater }) }));
+  const patterns = recordPatterns(leaderInsights.map(item => item.insight));
+  const jumps = leaderInsights.filter(item => item.insight.previous && item.insight.wasRecord)
+    .map(item => ({ ...item, gain: (item.insight.previous.value - item.insight.value) / item.insight.previous.value * 100 }))
+    .sort((a, b) => b.gain - a.gain);
+  patternPanel.replaceChildren();
+  patternPanel.hidden = !patterns.length && !jumps.length;
+  if (!patternPanel.hidden) {
+    const title = document.createElement('h3');
+    title.textContent = 'Qué explica tus récords';
+    const lines = [...patterns.map(item => item.text)];
+    if (jumps.length) {
+      const jump = jumps[0];
+      lines.unshift(`Mayor salto: ${openWater ? jump.distance : `${jump.distance} m`} (${format(jump.gain)}% más rápido que el récord anterior, ${jump.insight.date?.slice(0, 10)}).`);
+    }
+    patternPanel.append(title, storyList(lines, 'story-context'));
+  }
   if (!leaders.length && !$('record-show-empty').checked) {
     const empty = document.createElement('p');
     empty.className = 'panel record-category-empty';
@@ -1009,9 +1289,30 @@ function renderRecords(records) {
         stats.textContent = `${openWater ? `${format(entry.distance, 2)} m · ` : ''}${paceLabel(entry.pace)} /100 m`;
         details.append(stats);
         row.append(rank, details, podiumTime(entry.duration, openWater ? 'En movimiento' : 'Tiempo del esfuerzo'));
-        row.append(recordAdvancedStats(entry, `${heading.textContent} ${groupName}`, openWater));
+        const label = `${heading.textContent} ${groupName}`;
+        if (index === 0) row.append(recordStory(entry, records[category], label, openWater));
+        else {
+          const more = document.createElement('details');
+          more.className = 'record-why';
+          const summary = document.createElement('summary');
+          summary.textContent = 'Cómo y por qué';
+          more.append(summary);
+          more.addEventListener('toggle', () => { if (more.open && more.childElementCount === 1) more.append(recordStory(entry, records[category], label, openWater)); });
+          row.append(more);
+        }
         card.append(row);
       });
+      if (entries.length) {
+        const progression = document.createElement('details');
+        progression.className = 'record-why record-progression';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Cómo ha ido cayendo el récord';
+        progression.append(summary);
+        progression.addEventListener('toggle', () => {
+          if (progression.open && progression.childElementCount === 1) progression.append(recordTimeline(records[category], `${heading.textContent} ${groupName}`, openWater));
+        });
+        card.append(progression);
+      }
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'secondary record-history-toggle';

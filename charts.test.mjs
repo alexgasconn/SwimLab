@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart } from './charts.js';
+import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart, racePlanChart } from './charts.js';
 import { correlationMatrix, dateKey } from './analytics.mjs';
 
 class Node {
@@ -35,6 +35,26 @@ test('weekly stacked chart keeps environment segments proportional and labels ze
     assert.match(zero.attributes['aria-label'], /semana actual incompleta.*Total: 0/);
     assert.match(marks.find(node => node.attributes.class === 'weekly-segment weekly-other').attributes['aria-label'], /Sin clasificar: 1.*Total: 1/);
     assert.equal(marks.filter(node => node.name === 'path' && node.attributes.stroke === '#f5bc72').length, 1);
+  } finally { globalThis.document = previous; }
+});
+
+test('race plan chart draws the cutoff, the scenario band and one marker per feed', () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: name => new Node(name), createElementNS: (_, name) => new Node(name) };
+  try {
+    const container = new Node('div');
+    const splits = [1, 2, 3, 4].map(km => ({ km, length: 1, elapsed: km * 1500, clock: '10:00', buffer: 600 }));
+    const scenario = totalSeconds => ({ totalSeconds });
+    racePlanChart(container, { available: true, race: { distanceKm: 4, cutoffSeconds: 7200 }, options: { feedSeconds: 30 },
+      scenarios: { optimistic: scenario(5400), central: scenario(6000), cautious: scenario(6600) }, splits,
+      feeds: [{ number: 1, movingSeconds: 3000, km: 2, clock: '10:50' }] });
+    const marks = container.children[0].children;
+    assert.equal(marks.filter(node => node.attributes.class === 'race-feed').length, 1);
+    assert.equal(marks.filter(node => node.attributes.class === 'race-cutoff').length, 1);
+    assert.equal(marks.filter(node => node.attributes.class === 'race-band').length, 1);
+    assert.equal(marks.filter(node => node.attributes.class === 'data-point').length, 4);
+    racePlanChart(container, { available: false });
+    assert.equal(container.children[0].textContent, 'No eligible data in this view.');
   } finally { globalThis.document = previous; }
 });
 

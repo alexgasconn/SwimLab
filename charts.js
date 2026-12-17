@@ -311,6 +311,35 @@ export function distribution(container, values, isPace, options = {}) {
   }
 }
 
+export function racePlanChart(container, plan) {
+  const svg = chart(container, 'Tiempo acumulado previsto frente a la línea de corte en el Lago d\'Orta', !plan?.available);
+  if (!svg) return;
+  const km = plan.race.distanceKm, cutoff = plan.race.cutoffSeconds / 3600;
+  const central = plan.scenarios.central, optimistic = plan.scenarios.optimistic, cautious = plan.scenarios.cautious;
+  const yMax = Math.max(cutoff, cautious.totalSeconds / 3600) * 1.06;
+  const { x, y } = axes(svg, 0, km, yMax, 'Distancia (km)', 'Tiempo desde la salida (h)',
+    value => String(Math.round(value)), value => number(value), 0);
+  const line = (rows, scale = 1) => rows.map(row => `${x(row.km)},${y(row.elapsed * scale / 3600)}`).join(' ');
+  const rows = [{ km: 0, elapsed: 0 }, ...plan.splits];
+  const upper = line(rows, cautious.totalSeconds / central.totalSeconds);
+  const lower = line([...rows].reverse(), optimistic.totalSeconds / central.totalSeconds);
+  svg.append(element('polygon', { points: `${upper} ${lower}`, fill: '#9eafff', 'fill-opacity': 0.16, class: 'race-band' }));
+  svg.append(element('line', { x1: x(0), y1: y(0), x2: x(km), y2: y(cutoff), class: 'race-cutoff' }));
+  svg.append(element('text', { x: x(km) - 6, y: y(cutoff) - 8, 'text-anchor': 'end', class: 'race-cutoff-label' }, `Corte ${number(cutoff)} h`));
+  svg.append(element('polyline', { points: line(rows), fill: 'none', stroke: '#2dd4bf', 'stroke-width': 3, class: 'race-line' }));
+  for (const split of plan.splits) {
+    const dot = element('circle', { cx: x(split.km), cy: y(split.elapsed / 3600), r: 3.5, fill: split.buffer < 0 ? '#ff8f80' : '#2dd4bf', class: 'data-point' });
+    tooltip(dot, `Km ${number(split.km)} · ${split.clock} · colchón ${Math.round(split.buffer / 60)} min sobre la línea de corte`);
+    svg.append(dot);
+  }
+  for (const feed of plan.feeds) {
+    const mark = element('circle', { cx: x(feed.km), cy: y((feed.movingSeconds + (feed.number - 1) * plan.options.feedSeconds) / 3600), r: 6,
+      fill: '#f5b971', stroke: '#fff', 'stroke-width': 1.5, class: 'race-feed' });
+    tooltip(mark, `Avituallamiento ${feed.number} · km ${number(feed.km)} · ${feed.clock}`);
+    svg.append(mark);
+  }
+}
+
 export function weeklyChart(container, weeks, label, { distance = false, format = number, stacked = false } = {}) {
   const values = weeks.flatMap(w => [w.value, w.rolling]).filter(v => v != null);
   const svg = chart(container, stacked
@@ -595,18 +624,46 @@ export function readinessTrendChart(container, history, period = 'day', selected
   const svg = element('svg', { viewBox: `0 0 ${width} ${height}`, role: 'group',
     'aria-label': `Evolución de ${selectedTitle}. Selecciona un punto para ver el detalle.` });
   svg.append(element('title', {}, `Evolución de ${selectedTitle}`));
-  for (const guide of [50, 70, 85]) {
+  const tone = value => value >= 85 ? '#34d399' : value >= 70 ? '#2dd4bf' : value >= 45 ? '#f5b971' : '#ff8f80';
+  const gradient = element('linearGradient', { id: 'readiness-gradient', gradientUnits: 'userSpaceOnUse',
+    x1: 0, x2: 0, y1: y(100), y2: y(0) });
+  for (const [offset, color] of [[0, '#34d399'], [0.15, '#34d399'], [0.3, '#2dd4bf'], [0.5, '#f5b971'], [0.75, '#ff8f80'], [1, '#ff6b6b']]) {
+    gradient.append(element('stop', { offset, 'stop-color': color }));
+  }
+  const defs = element('defs');
+  defs.append(gradient);
+  svg.append(defs);
+  for (const [from, to, color, label] of [[85, 100, '#34d399', 'Sólida'], [70, 85, '#2dd4bf', 'Buen camino'],
+    [45, 70, '#f5b971', 'En construcción'], [0, 45, '#ff8f80', 'Base baja']]) {
+    svg.append(element('rect', { x: left, y: y(to), width: width - left - right, height: y(from) - y(to),
+      fill: color, 'fill-opacity': 0.07, class: 'readiness-zone' }));
+    svg.append(element('text', { x: left + 8, y: y(to) + 13, 'text-anchor': 'start', class: 'zone-label',
+      fill: color }, label));
+  }
+  for (const guide of [45, 70, 85]) {
     svg.append(element('line', { x1: left, x2: width - right, y1: y(guide), y2: y(guide), class: 'guide' }));
     svg.append(element('text', { x: left - 8, y: y(guide) + 4, 'text-anchor': 'end', class: 'guide-label' }, `${guide}%`));
   }
-  let linePath = '', previous = false;
+  let linePath = '', previous = false, areaPath = '', areaStart = null, areaLast = null;
+  const closeArea = () => {
+    if (areaStart != null) areaPath += ` L${areaLast},${y(0).toFixed(1)} L${areaStart},${y(0).toFixed(1)} Z`;
+    areaStart = null;
+  };
   for (const [index, point] of points.entries()) {
     const value = valueFor(point);
-    if (!Number.isFinite(value)) { previous = false; continue; }
+    if (!Number.isFinite(value)) { previous = false; closeArea(); continue; }
     linePath += `${previous ? ' L' : ' M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+    areaPath += `${previous ? ' L' : ' M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+    if (!previous) areaStart = x(index).toFixed(1);
+    areaLast = x(index).toFixed(1);
     previous = true;
   }
-  if (linePath) svg.append(element('path', { class: 'readiness-line', d: linePath.trim() }));
+  closeArea();
+  if (linePath) {
+    const line = element('path', { class: 'readiness-line', d: linePath.trim() });
+    line.style.stroke = 'url(#readiness-gradient)';
+    svg.append(element('path', { class: 'readiness-area', d: areaPath.trim(), fill: 'url(#readiness-gradient)', 'fill-opacity': 0.14, stroke: 'none' }), line);
+  }
   const popup = document.createElement('dialog');
   popup.className = 'readiness-popup';
   popup.setAttribute('aria-labelledby', 'readiness-popup-title');
@@ -730,8 +787,9 @@ export function readinessTrendChart(container, history, period = 'day', selected
     if (!Number.isFinite(value)) continue;
     const target = element('g', { class: 'readiness-point', tabindex: 0,
       role: 'button', 'aria-label': `${point.date}: ${selectedTitle} ${percent(value)}. Ver detalle de los checks.` });
+    target.style.setProperty('--tone', tone(value));
     target.append(element('circle', { cx: x(index), cy: y(value), r: 10, class: 'readiness-point-hit' }),
-      element('circle', { cx: x(index), cy: y(value), r: 4, class: 'readiness-point-marker' }));
+      element('circle', { cx: x(index), cy: y(value), r: 3, class: 'readiness-point-marker' }));
     target.addEventListener('click', () => showDetail(point));
     target.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showDetail(point); }
