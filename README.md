@@ -172,7 +172,8 @@ with an unknown distance remain available for data-quality review.
   Open-water records use whole activities within ±7% of 750/1000/1500/1852
   (nautical mile)/3000/5000 m, ranked by moving time. Actual distance and
   moving pace are shown; shorter activities within a range can rank faster.
-  Each podium entry has a **Ver métricas del esfuerzo** disclosure. Pool statistics
+  Each podium entry has a **Ver análisis** disclosure, including exact effort
+  metrics. Pool statistics
   identify the exact winning active-length range and use only that effort's
   lengths, never session technique averages. Effort elapsed time/pace include
   intervening rests and gaps; active time/pace and stroke metrics exclude them.
@@ -189,8 +190,9 @@ with an unknown distance remain available for data-quality review.
   date/environment filters, while respecting the excluded-session toggle.
   The map and FIT samples load when the tab opens, not on other dashboard tabs.
   Leaflet is served locally; only online tiles contact
-  `tile.openstreetmap.org`, disclosing the visible area and IP, not the GPS track
-  or swim metrics. Not suitable for navigation.
+  `tile.openstreetmap.org`, disclosing the visible area, IP and application origin
+  (without the page path or query), not the GPS track or swim metrics. Not suitable
+  for navigation.
 - All saved open-water swims **over 500 m** are automatically loaded and initially
   enabled for comparison. Checkboxes toggle individual swims; enable/disable all
   or a selected year with the group controls. Changing visibility does not reload

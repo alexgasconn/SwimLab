@@ -1428,9 +1428,9 @@ details.panel > summary { font-size: 14px; }
 @media (max-width: 1000px) { .story-grid, .story-grid.story-three { grid-template-columns: 1fr; } }
 
 /* Records: how and why */
-#tab-records .record-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 .record-patterns { margin: 14px 0; border-color: rgb(245 185 113 / 30%); }
-.record-patterns h3 { margin-bottom: 8px; color: var(--warm); }
+.record-patterns > summary { color: var(--warm); cursor: pointer; font-weight: 650; }
+.record-patterns .story-context { margin-top: 8px; }
 .record-story, .record-why { grid-column: 1 / -1; min-width: 0; }
 .record-story { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border: 1px solid var(--edge); border-radius: 12px; background: rgb(255 255 255 / 3%); }
 .record-story.was-record { border-color: rgb(245 185 113 / 40%); background: color-mix(in srgb, var(--warm) 7%, transparent); }
@@ -1447,6 +1447,8 @@ details.panel > summary { font-size: 14px; }
 .story-pacing .hint { margin: 4px 0 0; }
 .record-why { margin-top: 6px; }
 .record-why > summary { color: var(--pool); cursor: pointer; font-size: 12px; font-weight: 650; }
+#tab-records .podium .record-why { grid-column: 1 / 3; }
+#tab-records .podium .record-why[open] { grid-column: 1 / -1; }
 .record-timeline { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .record-timeline li { display: grid; grid-template-columns: 84px auto auto; gap: 2px 10px; align-items: baseline; padding: 8px 10px; border-left: 3px solid var(--edge-strong); border-radius: 8px; background: rgb(255 255 255 / 4%); font-size: 11px; }
 .record-timeline li.current { border-left-color: var(--warm); }
@@ -1506,7 +1508,7 @@ details.panel > summary { font-size: 14px; }
 .records-mode { display: inline-flex; gap: 4px; margin: 16px 0 6px; padding: 4px; border: 1px solid var(--edge-strong); border-radius: 999px; background: rgb(255 255 255 / 4%); }
 .records-mode button { padding: 8px 18px; border-radius: 999px; background: transparent; color: var(--ink-soft); border: 0; font-size: 13px; }
 .records-mode button[aria-pressed=true] { color: var(--on-accent); background: linear-gradient(135deg, #5eead4, #2dd4bf); }
-.record-compare-btn { grid-column: 1 / -1; justify-self: start; padding: 5px 12px; font-size: 11px; }
+.record-compare-btn { grid-column: 3; justify-self: end; padding: 5px 12px; font-size: 11px; }
 .compare-picker { margin: 12px 0; }
 .compare-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .compare-presets button { padding: 7px 12px; font-size: 12px; }

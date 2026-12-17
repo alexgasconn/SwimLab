@@ -6,7 +6,7 @@ import { createApp } from './server.mjs';
 import { connectGarmin, connectGarminCached, invalidateGarminToken, normalizeActivities, extractFitMetrics, decodeFit } from './garmin.mjs';
 import { openStore } from './store.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -231,7 +231,7 @@ test('local server serves the offline map and its decoder without an external ti
       let text = '';
       res.setEncoding('utf8');
       res.on('data', chunk => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, contentType: res.headers['content-type'], csp: res.headers['content-security-policy'], text }));
+      res.on('end', () => resolve({ status: res.statusCode, contentType: res.headers['content-type'], csp: res.headers['content-security-policy'], referrerPolicy: res.headers['referrer-policy'], text }));
     });
     req.on('error', reject);
     req.end();
@@ -258,12 +258,19 @@ test('local server serves the offline map and its decoder without an external ti
     assert.match((await get('/leaflet.css')).contentType, /text\/css/);
     assert.equal((await get('/leaflet-license.txt')).status, 200);
     assert.match(map.csp, /img-src 'self' data: https:\/\/tile\.openstreetmap\.org;/);
+    assert.equal((await get('/')).referrerPolicy, 'strict-origin-when-cross-origin');
     assert.equal((await get('/api/data?id=invalid')).status, 400);
     assert.equal((await get('/api/data?id=999')).status, 404);
   } finally {
     server.close();
     await once(server, 'close');
   }
+});
+
+test('Vercel pages permit an origin referrer for online map tiles', () => {
+  const config = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'));
+  const headers = config.headers.find(rule => rule.source === '/(.*)').headers;
+  assert.equal(headers.find(header => header.key === 'Referrer-Policy').value, 'strict-origin-when-cross-origin');
 });
 
 test('local health endpoint respects origin checks and uses the configured local key', async () => {

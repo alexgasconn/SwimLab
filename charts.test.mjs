@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart, racePlanChart } from './charts.js';
+import { recordHistoryChart, recordPaceChart, openWaterPaceChart, readinessTrendChart, correlationMatrixChart, weeklyChart, racePlanChart, routeMap } from './charts.js';
 import { correlationMatrix, dateKey } from './analytics.mjs';
 
 class Node {
@@ -13,6 +13,29 @@ class Node {
   replaceChildren(...children) { this.children = children; }
   get childElementCount() { return this.children.length; }
 }
+
+test('online route tiles send only the application origin as referrer', () => {
+  const previous = { document: globalThis.document, L: globalThis.L, ResizeObserver: globalThis.ResizeObserver, MutationObserver: globalThis.MutationObserver };
+  let tileOptions;
+  const layer = { on() { return this; }, addTo() { return this; }, bindPopup() { return this; }, bindTooltip() { return this; } };
+  globalThis.document = { createElement: name => new Node(name), body: new Node('body') };
+  globalThis.L = {
+    map: () => ({ fitBounds() {}, remove() {}, invalidateSize() {} }),
+    tileLayer: (_url, options) => { tileOptions = options; return layer; },
+    polyline: () => layer, circleMarker: () => layer,
+  };
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  try {
+    const container = new Node('div');
+    routeMap(container, [{ id: '1', type: 'open_water', name: 'Swim', date: '2026-01-01' }], [
+      { activityId: '1', sequence: 0, lat: 40, lon: -3 },
+      { activityId: '1', sequence: 1, lat: 40.1, lon: -3.1 },
+    ]);
+    assert.equal(tileOptions.referrerPolicy, 'origin');
+    assert.match(container.children[0].textContent, /origen de esta aplicación/);
+  } finally { Object.assign(globalThis, previous); }
+});
 
 test('weekly stacked chart keeps environment segments proportional and labels zero weeks', () => {
   const previous = globalThis.document;

@@ -909,7 +909,7 @@ export function routeMap(container, activities, routePoints) {
   if (!eligible.length) { chart(container, 'Open-water GPS routes', true); return; }
   const notice = document.createElement('p');
   notice.className = 'hint';
-  notice.textContent = 'Todas las rutas GPS. OpenStreetMap recibe solicitudes de teselas de la zona visible y tu IP, no la ruta GPS ni tus métricas.';
+  notice.textContent = 'Todas las rutas GPS. OpenStreetMap recibe la zona visible, tu IP y el origen de esta aplicación, no la ruta GPS ni tus métricas.';
   const host = document.createElement('div');
   host.className = 'online-route-map';
   const warning = document.createElement('p');
@@ -932,7 +932,7 @@ export function routeMap(container, activities, routePoints) {
     map = globalThis.L.map(host, { scrollWheelZoom: false });
     globalThis.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      referrerPolicy: 'no-referrer',
+      referrerPolicy: 'origin',
     }).on('tileerror', () => {
       warning.textContent = 'No se han podido cargar algunas teselas. Comprueba tu conexión; las rutas GPS siguen visibles.';
     }).addTo(map);

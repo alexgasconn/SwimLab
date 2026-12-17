@@ -1273,7 +1273,7 @@ function renderRecords(records) {
   patternPanel.replaceChildren();
   patternPanel.hidden = !patterns.length && !jumps.length;
   if (!patternPanel.hidden) {
-    const title = document.createElement('h3');
+    const title = document.createElement('summary');
     title.textContent = 'Qué explica tus récords';
     const lines = [...patterns.map(item => item.text)];
     if (jumps.length) {
@@ -1338,16 +1338,16 @@ function renderRecords(records) {
         details.append(stats);
         row.append(rank, details, podiumTime(entry.duration, openWater ? 'En movimiento' : 'Tiempo del esfuerzo'));
         const label = `${heading.textContent} ${groupName}`;
-        if (index === 0) row.append(recordStory(entry, records[category], label, openWater));
-        else {
-          const more = document.createElement('details');
-          more.className = 'record-why';
-          const summary = document.createElement('summary');
-          summary.textContent = 'Cómo y por qué';
-          more.append(summary);
-          more.addEventListener('toggle', () => { if (more.open && more.childElementCount === 1) more.append(recordStory(entry, records[category], label, openWater)); });
-          row.append(more);
-        }
+        const more = document.createElement('details');
+        more.className = 'record-why';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Ver análisis';
+        more.append(summary);
+        more.addEventListener('toggle', () => {
+          summary.textContent = more.open ? 'Ocultar análisis' : 'Ver análisis';
+          if (more.open && more.childElementCount === 1) more.append(recordStory(entry, records[category], label, openWater));
+        });
+        row.append(more);
         card.append(row);
         if (distance >= 200) {
           const compare = document.createElement('button');
