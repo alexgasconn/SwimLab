@@ -256,3 +256,31 @@ export function recordPatterns(insights) {
   }
   return lines;
 }
+
+export function assessRecord(entry, category, records) {
+  const match = /^(\d+)m (.+)$/.exec(category);
+  if (!match || !(entry.pace > 0) || !(entry.value > 0)) return null;
+  const peers = (records[category] ?? []).filter(other => String(other.id) !== String(entry.id)
+    && other.value > 0 && other.pace > 0);
+  const typical = median(peers.map(other => other.pace));
+  if (peers.length >= 2 && entry.pace * 100 <= typical * 75) {
+    return { kind: 'doubtful', reason: `Ritmo al menos un 25% más rápido que la mediana de ${peers.length} sesiones de esta distancia.` };
+  }
+  const distance = Number(match[1]);
+  const longer = Object.entries(records).flatMap(([key, entries]) => {
+    const other = /^(\d+)m (.+)$/.exec(key);
+    if (!other || other[2] !== match[2] || Number(other[1]) < distance * 1.25
+      || Number(other[1]) > distance * 4 || !Array.isArray(entries)) return [];
+    return entries.filter(item => String(item.id) !== String(entry.id) && item.pace > 0)
+      .map(item => ({ distance: Number(other[1]), pace: item.pace }));
+  }).sort((a, b) => a.pace - b.pace);
+  const reference = longer[0];
+  if (!reference) return null;
+  if (entry.pace * 100 < reference.pace * 65) {
+    return { kind: 'doubtful', reason: `Ritmo más de un 35% más rápido que tu mejor referencia independiente de ${reference.distance} m.` };
+  }
+  if (records[category]?.[0] === entry && entry.pace * 100 > reference.pace * 115) {
+    return { kind: 'improvable', reason: `Ritmo más de un 15% más lento que tu mejor referencia independiente de ${reference.distance} m.` };
+  }
+  return null;
+}

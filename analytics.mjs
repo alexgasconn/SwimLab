@@ -490,7 +490,10 @@ const categories = [
     recordDistanceGroups.flatMap(group => group.distances.map(distance => ({ key: `${distance}m ${stroke}`, distance, stroke })))),
 ];
 
-export function personalBests(activities, lengths, limit = 3) {
+export const recordEffortKey = (category, id, startSequence = null, endSequence = null) =>
+  JSON.stringify([category, String(id), startSequence, endSequence]);
+
+export function personalBests(activities, lengths, limit = 3, excluded = new Set()) {
   const keys = [...categories.map(category => category.key), ...openWaterRecordDistances.map(({ distance }) => openWaterKey(distance))];
   const result = Object.fromEntries(keys.map(key => [key, []]));
   const attempts = Object.fromEntries(keys.map(key => [key, 0]));
@@ -507,6 +510,7 @@ export function personalBests(activities, lengths, limit = 3) {
         if (activity.distance < distance * 0.93 || activity.distance > distance * 1.07) continue;
         const key = openWaterKey(distance);
         attempts[key]++;
+        if (excluded.has(recordEffortKey(key, activity.id))) continue;
         const measured = deriveMetrics(activity);
         result[key].push({ ...entry, distance: activity.distance, value: activity.movingTime,
           duration: activity.movingTime, pace: activity.movingTime * 100 / activity.distance,
@@ -557,7 +561,9 @@ export function personalBests(activities, lengths, limit = 3) {
         attempts[category.key]++;
         previousEnd = effort.end;
       }
-      const best = efforts.reduce((minimum, effort) => minimum == null || effort.time < minimum.time ? effort : minimum, null);
+      const best = efforts.filter(effort => !excluded.has(recordEffortKey(category.key, activity.id,
+        active[effort.start].sequence, active[effort.end].sequence)))
+        .reduce((minimum, effort) => minimum == null || effort.time < minimum.time ? effort : minimum, null);
       // One best effort per session avoids filling the podium with overlapping windows.
       if (best) {
         const rows = active.slice(best.start, best.end + 1);

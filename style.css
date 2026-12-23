@@ -1509,6 +1509,19 @@ details.panel > summary { font-size: 14px; }
 .records-mode button { padding: 8px 18px; border-radius: 999px; background: transparent; color: var(--ink-soft); border: 0; font-size: 13px; }
 .records-mode button[aria-pressed=true] { color: var(--on-accent); background: linear-gradient(135deg, #5eead4, #2dd4bf); }
 .record-compare-btn { grid-column: 3; justify-self: end; padding: 5px 12px; font-size: 11px; }
+.record-quality { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--muted); line-height: 1.5; }
+.record-quality-badge { border: 1px solid currentColor; border-radius: 12px; padding: 2px 8px; font-weight: 700; }
+.record-quality.doubtful .record-quality-badge { color: #ffc09e; }
+.record-quality.improvable .record-quality-badge { color: #f4d184; }
+.record-quality button, .record-excluded button { padding: 5px 10px; font-size: 11px; }
+.record-excluded { margin: 12px 0; }
+.record-excluded summary { cursor: pointer; }
+.record-excluded ul { list-style: none; padding: 0; }
+.record-excluded li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }
+@media (prefers-color-scheme: light) {
+  .record-quality.doubtful .record-quality-badge { color: #993b15; }
+  .record-quality.improvable .record-quality-badge { color: #765300; }
+}
 .compare-picker { margin: 12px 0; }
 .compare-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .compare-presets button { padding: 7px 12px; font-size: 12px; }

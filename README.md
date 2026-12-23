@@ -381,6 +381,16 @@ and implausible length times cannot qualify. Each session contributes at most on
 best effort per category, so overlapping windows cannot fill a podium.
 Each distance card also shows the number of valid, non-overlapping attempts in the
 current filtered view.
+Record cards can flag a pace as **Dudoso** when it is at least 25% faster than
+the median of at least two other sessions at that distance, or over 35% faster
+than an independent best over a distance 1.25–4 times longer. A current best is
+**Mejorable** when it is over 15% slower than such a longer-distance reference.
+These are heuristic warnings, not proof of errors; pool lengths, open-water
+conditions and training can affect comparisons. Doubtful efforts can be excluded
+and restored from the records page. Exclusions are per category and exact FIT
+window (or open-water activity), stored in the browser, and never delete source
+data. Another effort from the same session may then appear; attempt counts still
+include excluded efforts. Demo exclusions remain in memory only.
 The pace-by-distance chart uses the pace of the fastest-time effort in each
 category, with equally spaced labels for all target distances, and is found in
 Performance. Open a distance card's progress button to compare each week's or month's best time

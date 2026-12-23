@@ -1,9 +1,9 @@
-import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanAdvice, correlationMatrix } from './analytics.mjs';
+import { annotateOutliers, deriveMetrics, divide, localDate, dateKey, weeklyTrend, weeklyMetrics, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordEffortKey, recordDistanceGroups, openWaterRecordDistances, trainingSummary, strokeMix, strokeSummary, sortSessions, filterLogbook, hideShortSessions, metricRating, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanAdvice, correlationMatrix } from './analytics.mjs';
 import { scatterplot, distribution, weeklyChart, heatmap, paceLabel, swolfChart, routeMap, recordPaceChart, recordHistoryChart, sessionMetricChart, categoryBarChart, correlationMatrixChart, readinessTrendChart, racePlanChart, compareLineChart, compareTimelineChart, radarChart } from './charts.js';
 import { renderActivity } from './activity.js';
 import { swimmerContext } from './ai-export.mjs';
 import { openWaterSplits } from './analytics.mjs';
-import { explainRecord, recordProgression, recordPatterns } from './record-insight.mjs';
+import { assessRecord, explainRecord, recordProgression, recordPatterns } from './record-insight.mjs';
 import { periodComparison, monthlyLongest, chapterHeadlines } from './story.mjs';
 import { racePlan, lagoDefaults, hms, paceText } from './lago.mjs';
 import { compareEfforts } from './compare.mjs';
@@ -26,6 +26,9 @@ let syncHealthAfterSwim = false;
 let tableSort = null;
 let recordGroup = 'freestyle';
 let recordResults = null;
+const recordExclusionStorageKey = 'swimlab-record-exclusions-v1';
+let recordExclusions = null, recordExclusionError = '';
+let demoRecordExclusions = [];
 let checkFilter = 'all';
 let trendPeriod = 'day';
 let readinessChecks = [];
@@ -181,7 +184,7 @@ function render() {
   renderStrokeSummary(strokeSummary(visible, dataset.lengths));
   renderStrokeMix(strokeMix(visible, dataset.lengths));
   renderRoutes();
-  recordResults = personalBests(visible, dataset.lengths, Infinity);
+  recordResults = personalBests(visible, dataset.lengths, Infinity, new Set(currentRecordExclusions().map(item => item.key)));
   renderRecords(recordResults);
   renderPoolOptions();
   applyLogbookFilters();
@@ -1248,9 +1251,62 @@ function podiumTime(duration, label) {
   return result;
 }
 
+function currentRecordExclusions() {
+  if (demo) return demoRecordExclusions;
+  if (recordExclusions === null) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(recordExclusionStorageKey) ?? '[]');
+      if (!Array.isArray(saved) || !saved.every(item => item && typeof item.key === 'string'
+        && typeof item.category === 'string' && typeof item.date === 'string' && Number.isFinite(item.value))) {
+        throw new Error('Formato de exclusiones inválido');
+      }
+      recordExclusions = saved;
+    } catch (error) {
+      recordExclusionError = `No se pudieron leer las exclusiones de récords: ${error.message}. No se pueden modificar hasta resolver el problema.`;
+      recordExclusions = [];
+    }
+  }
+  return recordExclusions;
+}
+
+function updateRecordExclusions(items) {
+  if (demo) {
+    demoRecordExclusions = items;
+  } else {
+    if (recordExclusionError) return;
+    try {
+      localStorage.setItem(recordExclusionStorageKey, JSON.stringify(items));
+    } catch (error) {
+      $('record-exclusion-error').textContent = `No se pudo guardar el cambio: ${error.message}. No se ha modificado ningún récord.`;
+      return;
+    }
+    recordExclusions = items;
+  }
+  safeRender();
+}
+
 function renderRecords(records) {
   $('record-cards').replaceChildren();
   renderCompareOptions(records);
+  const exclusions = currentRecordExclusions();
+  $('record-exclusion-error').textContent = demo ? '' : recordExclusionError;
+  const excludedList = $('record-excluded-list');
+  excludedList.replaceChildren();
+  $('record-excluded').hidden = !exclusions.length;
+  $('record-excluded-count').textContent = exclusions.length;
+  for (const item of exclusions) {
+    const row = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = `${item.category} · ${item.date || 'Sin fecha'} · ${paceLabel(item.value)}${item.startSequence != null ? ` · largos ${item.startSequence}–${item.endSequence}` : ''}`;
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'secondary';
+    restore.textContent = 'Restaurar';
+    restore.setAttribute('aria-label', `Restaurar ${label.textContent}`);
+    restore.addEventListener('click', () => updateRecordExclusions(exclusions.filter(other => other.key !== item.key)));
+    row.append(label, restore);
+    excludedList.append(row);
+  }
   const openWater = recordGroup === 'open_water';
   $('record-method').textContent = openWater
     ? 'Actividades completas de aguas abiertas dentro de ±7% de la distancia objetivo, ordenadas por tiempo en movimiento. Se muestran la distancia real y el ritmo; una sesión más corta dentro del rango puede quedar por delante. No se utilizan parciales.'
@@ -1353,6 +1409,33 @@ function renderRecords(records) {
         stats.textContent = `${openWater ? `${format(entry.distance, 2)} m · ` : ''}${paceLabel(entry.pace)} /100 m`;
         details.append(stats);
         row.append(rank, details, podiumTime(entry.duration, openWater ? 'En movimiento' : 'Tiempo del esfuerzo'));
+        const assessment = assessRecord(entry, category, records);
+        if (assessment) {
+          const quality = document.createElement('div');
+          quality.className = `record-quality ${assessment.kind}`;
+          const badge = document.createElement('span');
+          badge.className = 'record-quality-badge';
+          badge.textContent = assessment.kind === 'doubtful' ? 'Dudoso' : 'Mejorable';
+          const reason = document.createElement('span');
+          reason.textContent = assessment.reason;
+          quality.append(badge, reason);
+          if (assessment.kind === 'doubtful') {
+            const exclude = document.createElement('button');
+            exclude.type = 'button';
+            exclude.className = 'secondary';
+            exclude.textContent = 'Excluir marca';
+            exclude.disabled = !demo && Boolean(recordExclusionError);
+            exclude.setAttribute('aria-label', `Excluir marca dudosa de ${heading.textContent} ${groupName}, ${entry.date?.slice(0, 10) ?? 'sin fecha'}`);
+            exclude.addEventListener('click', () => {
+              const startSequence = entry.metrics?.startSequence ?? null, endSequence = entry.metrics?.endSequence ?? null;
+              const item = { key: recordEffortKey(category, entry.id, startSequence, endSequence), category,
+                date: entry.date?.slice(0, 10) ?? '', value: entry.value, startSequence, endSequence };
+              updateRecordExclusions([...exclusions, item]);
+            });
+            quality.append(exclude);
+          }
+          row.append(quality);
+        }
         const label = `${heading.textContent} ${groupName}`;
         const more = document.createElement('details');
         more.className = 'record-why';

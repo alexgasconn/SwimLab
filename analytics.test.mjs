@@ -255,7 +255,27 @@ test('correlation matrices are symmetric and preserve missing sample coverage', 
   assert.equal(matrix[2].correlations.get('pace').n, 7);
   assert.equal(matrix[2].correlations.get('swolf').r, 1);
 });
-import { deriveMetrics, localDate, annotateOutliers, histogram, weeklyTrend, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, sessionRankings, swolfTrend, trainingSummary, strokeMix, sortSessions, filterLogbook, oceanmanPlan, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanRace, oceanmanAdvice, dateKey } from './analytics.mjs';
+import { deriveMetrics, localDate, annotateOutliers, histogram, weeklyTrend, trainingHeatmap, trainingPatterns, personalBests, personalBestHistory, recordEffortKey, sessionRankings, swolfTrend, trainingSummary, strokeMix, sortSessions, filterLogbook, oceanmanPlan, oceanmanPlanRows, oceanmanRollingVolumes, oceanmanReadiness, oceanmanReadinessHistory, oceanmanDashboard, oceanmanRace, oceanmanAdvice, dateKey } from './analytics.mjs';
+
+test('record exclusions replace and restore individual pool efforts and open-water entries', () => {
+  const pool = { id: 'pool', type: 'pool', date: '2026-01-01', distance: 100, poolLength: 25 };
+  const lengths = [20, 20, 30, 30].map((duration, sequence) => ({
+    activityId: pool.id, sequence, active: true, distance: 25, duration, start: sequence * 30, stroke: 'freestyle',
+  }));
+  const water = { id: 'water', type: 'open_water', date: '2026-01-02', distance: 1000, movingTime: 1000 };
+  const categories = personalBests([pool, water], lengths, Infinity);
+  assert.equal(categories['50m freestyle'][0].metrics.startSequence, 0);
+  const excluded = new Set([recordEffortKey('50m freestyle', pool.id, 0, 1),
+    recordEffortKey('1000m open water', water.id)]);
+  const filtered = personalBests([pool, water], lengths, Infinity, excluded);
+  assert.equal(filtered['50m freestyle'][0].metrics.startSequence, 1);
+  assert.equal(filtered['100m freestyle'][0].id, pool.id);
+  assert.equal(filtered['1000m open water'].length, 0);
+  assert.equal(filtered.attempts['50m freestyle'], categories.attempts['50m freestyle']);
+  excluded.delete(recordEffortKey('50m freestyle', pool.id, 0, 1));
+  excluded.delete(recordEffortKey('1000m open water', water.id));
+  assert.deepEqual(personalBests([pool, water], lengths, Infinity, excluded), categories);
+});
 
 const activity = overrides => deriveMetrics({
   id: '1', name: 'Swim', date: '2026-10-12T08:30:00', type: 'pool', distance: 1000,

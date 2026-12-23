@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { explainRecord, recordProgression, recordPatterns, pacing, clock } from './record-insight.mjs';
+import { assessRecord, explainRecord, recordProgression, recordPatterns, pacing, clock } from './record-insight.mjs';
 
 const effort = (id, date, value, active, { dps, spm, spl = 20, poolLength = 25, start = 1, end = 4 } = {}) => ({
   id, name: `Sesión ${id}`, date, value, duration: value, pace: value, sessionDistance: 2000,
@@ -100,4 +100,46 @@ test('open-water record compares pace rather than total time', () => {
   assert.ok(insight.drivers.some(driver => driver.key === 'dps' && driver.better));
   const shorter = { ...water('z', '2026-10-01T08:00:00', 136, 1.2), value: entries[1].value - 1 };
   assert.match(explainRecord(shorter, [...entries, shorter], { openWater: true }).headline, /El ritmo subió 4 s\/100 m/);
+});
+
+test('record quality uses independent sessions and conservative pace comparisons', () => {
+  const entry = (id, pace) => ({ id, value: pace, pace });
+  const fast = entry('fast', 70), normal = entry('normal', 100), peer = entry('peer', 110);
+  const records = { '100m freestyle': [fast, normal, peer] };
+  assert.equal(assessRecord(fast, '100m freestyle', records).kind, 'doubtful');
+  assert.equal(assessRecord(normal, '100m freestyle', records), null);
+  assert.equal(assessRecord(fast, '100m freestyle', { '100m freestyle': [fast, normal] }), null);
+  const slow = entry('slow', 125), longer = entry('long', 100);
+  const distances = { '100m freestyle': [slow], '200m freestyle': [longer] };
+  assert.equal(assessRecord(slow, '100m freestyle', distances).kind, 'improvable');
+  assert.match(assessRecord(slow, '100m freestyle', distances).reason, /200 m/);
+  assert.equal(assessRecord(slow, '100m freestyle', { '100m freestyle': [slow],
+    '200m freestyle': [entry('slow', 90)] }), null);
+  assert.equal(assessRecord(slow, '100m freestyle', { '100m freestyle': [slow],
+    '200m backstroke': [longer] }), null);
+  const veryFast = entry('fast', 60);
+  assert.equal(assessRecord(veryFast, '100m freestyle',
+    { '100m freestyle': [veryFast], '200m freestyle': [longer] }).kind, 'doubtful');
+  const water = entry('water', 130);
+  assert.equal(assessRecord(water, '750m open water',
+    { '750m open water': [water], '1000m open water': [longer] }).kind, 'improvable');
+});
+
+test('record quality respects the stated comparison thresholds', () => {
+  const entry = (id, pace) => ({ id, value: pace, pace });
+  const peers = [entry('a', 100), entry('b', 100)];
+  const sameDistance = pace => {
+    const item = entry('candidate', pace);
+    return assessRecord(item, '100m freestyle', { '100m freestyle': [item, ...peers] });
+  };
+  assert.equal(sameDistance(75).kind, 'doubtful');
+  assert.equal(sameDistance(75.01), null);
+  const crossDistance = pace => {
+    const item = entry('candidate', pace);
+    return assessRecord(item, '100m freestyle', { '100m freestyle': [item], '200m freestyle': peers });
+  };
+  assert.equal(crossDistance(65), null);
+  assert.equal(crossDistance(64.9).kind, 'doubtful');
+  assert.equal(crossDistance(115), null);
+  assert.equal(crossDistance(115.1).kind, 'improvable');
 });

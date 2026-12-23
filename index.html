@@ -272,6 +272,13 @@
         <button type="button" data-record-group="open_water" aria-pressed="false">Aguas abiertas</button>
       </div>
       <details class="record-method"><summary>Cómo se calculan estas marcas</summary><p class="hint" id="record-method"></p></details>
+      <p class="hint">Dudoso y mejorable son avisos orientativos, no diagnósticos. Se comparan ritmos con otras sesiones de la misma distancia y con mejores marcas independientes de distancias mayores (entre 1,25 y 4 veces). Los cambios de piscina, condiciones y entrenamiento pueden explicar diferencias. Las exclusiones solo afectan a esa marca y se guardan en este navegador; no borran actividades ni datos FIT.</p>
+      <p id="record-exclusion-error" class="error" role="alert"></p>
+      <details id="record-excluded" class="panel record-excluded" hidden>
+        <summary>Marcas excluidas (<span id="record-excluded-count">0</span>)</summary>
+        <p class="hint">Puedes restaurarlas aunque los filtros actuales no muestren su actividad. Los recuentos de esfuerzos válidos siguen incluyendo las marcas excluidas.</p>
+        <ul id="record-excluded-list"></ul>
+      </details>
       <div id="record-cards"></div>
       <details id="record-patterns" class="panel record-patterns" aria-live="polite" hidden></details>
       </div>
